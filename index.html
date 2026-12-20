@@ -476,7 +476,32 @@ function nationalPollRows(d){
 }
 function rankings(d){
  const rows=nationalPollRows(d)
- return rows.sort((a,b)=>b.w-a.w||b.diff-a.diff||teams[b.i].off-teams[a.i].off)
+ for(const v of rows){
+  const games=v.w+v.l
+  let strength=0,quality=0,losses=0,margin=0,count=0
+  for(let k=0;k<Math.min(8,d.week);k++){
+   const pair=d.rounds?.[k]?.find(p=>p.includes(v.i))
+   const id=pair?.find(i=>i!==v.i)??(v.i===d.team?d.games[k]?.opp:null)
+   const opp=rows[id]
+   if(!opp)continue
+   const own=v.scores?.[k],other=opp.scores?.[k],diff=own-other
+   const known=Number.isFinite(diff),won=diff>0
+   // Exclude the head-to-head game from opponents' records. Two prior games
+   // stabilize September without letting preseason talent dominate November.
+   const prior=clamp(.5+(teams[id].off+teams[id].def-164)/64,.12,.88)
+   const power=(opp.w-(known&&!won?1:0)+2*prior)/(opp.w+opp.l+2-(known?1:0))
+   strength+=power;count++
+   if(known){
+    margin+=Math.tanh(clamp(diff,-28,28)/14)
+    if(won&&power>=.60)quality++
+    if(!won&&power<.40)losses++
+   }else margin+=Math.tanh(v.diff/Math.max(1,games)/14)
+  }
+  const sos=count?strength/count:.5
+  v.sos=Math.round(sos*100);v.quality=quality;v.badLosses=losses
+  v.poll=games?58*v.w/games+24*sos+9*(count?margin/count:Math.tanh(v.diff/games/14))+(12*quality-10*losses)/games:0
+ }
+ return rows.sort((a,b)=>b.poll-a.poll||b.w-a.w||b.sos-a.sos||teams[b.i].off-teams[a.i].off||a.i-b.i)
 }
 function race(d){
  if(d.award)return d.award
@@ -568,12 +593,12 @@ function nationalBoard(d,career){
  roundsCF.forEach((name,k)=>{h+='<section><h3>'+name+'</h3>'+(p.rounds[k]?.map(m=>[m.a,m.b].map((i,j)=>'<div class="row"'+color(i)+'>'+'#'+(p.seeds.indexOf(i)+1)+' '+teams[i].name+'<b>'+(m.score?.[j]??'–')+'</b></div>').join('')+'<hr>').join('')||'Awaiting results')+'</section>'})
  h+='</div>'
  }
- h+='<div class="grid two"><section><h3>National Top 25</h3><p>Ranked by regular-season wins, then point differential. Top 12 qualify. Top four get a bye.</p>'+seeds.slice(0,25).map((i,k)=>{
+ h+='<div class="grid two"><section><h3>National Top 25</h3><p>Record, schedule strength (SOS), quality wins (QW) and bad losses shape the poll. Margins count up to 28 points. Top 12 qualify. Top four get a bye.</p>'+seeds.slice(0,25).map((i,k)=>{
   const v=rows[k],inside=k<12
   const heading=k===0?(locked?'TOP 12':d.week<8?'PROJECTED PLAYOFF':'PLAYOFF FIELD'):k===12?'PLAYOFF CUTOFF / OUTSIDE TOP 12':''
   const tint=k<4?'#ffda63':inside?'#87f6b0':'#98b5d7'
   return (heading?'<h3 style="color:'+tint+';border-top:2px solid currentColor;padding-top:9px">'+heading+'</h3>':'')+
-   '<div class="row pollTeam" style="border-left:4px solid '+tint+';padding-left:8px;'+(i===d.team?'background:#164d49;color:white':'')+'"><span>'+movement(d,i,k)+school(i)+'</span><b>'+v.w+'–'+v.l+(inside&&!locked?' <small style="color:'+tint+'">'+(k<4?'BYE':'CFP')+'</small>':'')+'</b></div>'
+   '<div class="row pollTeam" style="border-left:4px solid '+tint+';padding-left:8px;'+(i===d.team?'background:#164d49;color:white':'')+'"><span>'+movement(d,i,k)+school(i)+(v.w+v.l?'<br><small>SOS '+v.sos+' / '+v.quality+' QW / '+v.poll.toFixed(1)+' PTS</small>':'')+'</span><b>'+v.w+'–'+v.l+(inside&&!locked?' <small style="color:'+tint+'">'+(k<4?'BYE':'CFP')+'</small>':'')+'</b></div>'
  }).join('')+'</section><section><h3>Heisman '+(d.award?'winner · '+htmlSafe(aw[0].name):'watch')+'</h3><p>Week 8 vote • Yards and TDs weighted by position. Wins add up to 25%. Each turnover costs 6 points.</p>'+(d.week?aw.map((v,k)=>'<div class="row"'+color(v.i)+'><span>'+(k+1)+'. '+htmlSafe(v.name)+' · '+teams[v.i].id+' '+v.pos+'<br><small>'+v.yards+' YD / '+v.td+' TD'+(v.record?' / '+v.turn+' TO / '+v.record:'')+'</small></span><b>'+v.points+'</b></div>').join(''):'Race begins after Week 1')+'</section></div>'
  return h+'<section><h3>Past seasons</h3>'+d.history.filter(v=>v.champion!=null).map(v=>'<p>Year '+(career?v.year+1:v.year)+' · '+teams[v.champion].name+' · Heisman '+htmlSafe(v.heisman.name)+' ('+teams[v.heisman.i].id+')<br>'+htmlSafe(v.trophy||'')+'</p>').join('')+'</section>'
 }
@@ -1703,7 +1728,7 @@ function evade(d){
  return true
 }
 // One draw per disputed pass, with no ratings or difficulty modifiers.
-const contestResult=(roll=rand())=>roll<.25?'catch':roll<.75?'incomplete':'pick'
+const contestResult=(roll=rand())=>roll<.22?'catch':roll<.75?'incomplete':'pick'
 // A defender in the catch area is not necessarily in a position to play
 // the ball. Use actual separation and leverage at arrival, not a label
 // applied at release. Any tight or in-front challenger keeps true contest odds.
@@ -1752,7 +1777,7 @@ function highPoint(d){
  let result=contestResult(rand()-.13*edge)
  let manual=onlineActive()||leagueGame||!gloryGame||gloryWRActive()&&air.receiver===gloryPlayer()
  const meter=manual?catchMeter(d):null
- if(meter){meter.window*=.88*(1+(meter.coverage==="DOUBLE COVERAGE"?.035:.16)*Math.max(0,edge));meter.near=Math.max(meter.near,meter.window+.045);meter.center=.5+meter.window+rand()*(.49-2*meter.window)}
+ if(meter){meter.window*=.775*(1+(meter.coverage==="DOUBLE COVERAGE"?.035:.16)*Math.max(0,edge));meter.near=Math.max(meter.near,meter.window+.045);meter.center=.5+meter.window+rand()*(.49-2*meter.window)}
  air.duel={defender:d,age:0,result:manual?'pending':result,manual,locked:false,meter,edge}
  flashUntil=0
 }
@@ -1761,7 +1786,11 @@ function lockGloryCatch(){
  if(phase!=='flight'||!d?.manual||d.locked)return false
  const m=d.meter
  let error=Math.abs(d.age/m.duration-m.center)
- d.result=error<=m.window?'catch':error<=m.near?(rand()<.04+.15*Math.max(0,d.edge)?'catch':'incomplete'):rand()<.24-.19*d.edge?'pick':'incomplete'
+ d.result=error<=m.window?'catch':error<=m.near?(rand()<.02+.085*Math.max(0,d.edge)?'catch':'incomplete'):rand()<.24-.19*d.edge?'pick':'incomplete'
+ if(error<=m.window*.42&&air.diveStart==null){
+  const r=air.receiver
+  r.snag=ball.y>=r.y?1:-1
+ }
  d.locked=true;d.age=.35;return true
 }
 function resolveDuel(dt){
@@ -1775,7 +1804,7 @@ function resolveDuel(dt){
  if(duel.age<.46)return
  if(duel.result==='catch'){
   duel.defender.stun=.39
-  notifyPlay('HEADTOP!',1.12);sound('hit');secureCatch()
+  notifyPlay(r.snag?'ONE HANDED!':'HEADTOP!',1.12);sound('hit');secureCatch()
  }else if(duel.result==='pick'){
   securePick(duel.defender)
  }else endPlay('INCOMPLETE',spot)
@@ -1783,7 +1812,7 @@ function resolveDuel(dt){
 function secureCatch(){
  let p=air.receiver
  p.catchOffset=clamp((ball.y-p.y)*10,-19,19)
- air.catchX=p.x;air.caughtAt=elapsed;p.caught=.27;p.vy=clamp(p.vy,-3,3);carrier=ball=p;phase='run';sound('catch')
+ air.catchX=p.x;air.caughtAt=elapsed;p.caught=p.snag?.42:.27;if(p.snag)p.snagAt=stamp;p.vy=clamp(p.vy,-3,3);carrier=ball=p;phase='run';sound('catch')
  if(air.diveStart!=null){
   p.x=clamp(air.x,.1,109);p.y=air.y;p.landed=true
   burst(X(p),Y(p.x),25);notifyPlay('DIVING CATCH!',1.2)
@@ -3511,6 +3540,11 @@ function pose(p){
  let crouch=dance?.08:block||phase==='ready'&&(p.rush||p.n>=62)?.93:gearPose?.type==='truck'?gu:.06
  return {p,x,y,k,side,front,facing,angle,throwing,reach,fall,tackle,block,lift,hurdle,crouch,own,dance}
 }
+function snagPose(p){
+ if(!p.snag)return 0
+ if(p.snagAt==null)return p.snag
+ return p.snag*(1-smoothPose(clamp((stamp-p.snagAt-.09)/.32,0,1)))
+}
 function sprite(b,armsOnly=false){
  let {p,x,y,k,side,front,facing,angle,throwing,reach,fall,tackle,block,lift,hurdle,crouch,own,dance}=b
  if(x< -160||x>1600||y>1030||y<40)return
@@ -3520,6 +3554,7 @@ function sprite(b,armsOnly=false){
  let bob=(1-cos(2*cycle))*.5*run
  let hip=-39+crouch*9-bob*2.4+fight*2,neck=hip-27+crouch*7+fight*2,lean=side*(run*5+crouch*7)+fight*3+(p.turnLean||0)*run*3.2
  let exchange=trick?.transfer,exchanging=exchange&&elapsed-exchange.start<.12&&!wrap&&['trick','pass','run'].includes(phase)
+ const grab=tackle||dance||block?0:p.netGrab??snagPose(p)
  let held=!dance&&own&&(ball===p||air?.t<0)&&phase!=='rush'&&!exchanging&&!(wrap?.fumble&&wrap.age>.08),skin=p.skin
  const [bodyW,bodyH]=gloryGame&&!p.d&&p.n===glorySlot()?athleteScale(glory.height,glory.weight):[1,1]
  g.save();g.translate(x,y);g.rotate(angle);g.scale(k*(.755-.13*clamp((p.squeeze||0)/.12,0,1))*bodyW,k*bodyH)
@@ -3604,7 +3639,17 @@ function sprite(b,armsOnly=false){
    let toward=clamp((X(other)-x)/k,-11,11)
    hand=[lean+toward+s*6,neck+18];elbow=[lean+s*21,neck+20]
   }else if(block){hand=[lean+s*13+(p.leverage||0)*20,neck+(front?28:-16)+sin(elapsed*14)*3]}
-  else if(reach||p.caught>0||p.landed){
+  else if(grab){
+   const f=Math.abs(grab)
+   if(s===Math.sign(grab)){
+    elbow=[lean+s*(21+5*f),neck+18-28*f]
+    hand=[lean+s*(13+11*f),neck+15-48*f]
+   }else{
+    elbow=[lean+s*(19+9*f),neck+18]
+    hand=[lean+s*(12+21*f),neck+18+14*f]
+   }
+  }
+  else if(reach||(!p.snag&&p.caught>0)||p.landed){
    let r=p.landed?1:M.max(reach,(p.caught||0)/.27)
    elbow=[lean+s*20,neck+19-31*r];hand=[lean+s*6,neck+15-46*r-lift*7]
   }else if(phase==='trick'&&trick?.pitch&&(p===qb||p===carrier)){
@@ -3625,7 +3670,8 @@ function sprite(b,armsOnly=false){
   segment(blend2(elbow,hand,.67),hand,8.5,t.c)
   oval(...hand,4.7,5,kitInk);oval(...hand,3.8,4,trim)
   stroke(hand[0]-2,hand[1],hand[0]+1,hand[1]+1,'#08132b66',1.25)
-  if(held&&s===1)football(hand[0]+4,hand[1]-2,40,throwing?.6:-.9)
+  if(grab&&s===Math.sign(grab))football(hand[0]+s*3,hand[1]-4,40,-s*(.85+.35*Math.abs(grab)))
+  else if(!grab&&held&&s===1)football(hand[0]+4,hand[1]-2,40,throwing?.6:-.9)
  }
  if(!armsOnly){
   g.save();g.translate(lean+side*4,neck-7+crouch*4);g.scale(.89,.91);if(p.preview&&!showHelmet){
@@ -3694,7 +3740,7 @@ function renderTeam(){
    elevation=2.05+1.11*sin(f*M.PI)-.76*f
    if(air.duel.result==='incomplete')elevation*=1-f*.85
   }
-  football(X(ball),Y(ball.x)-elevation*k*.88,M.max(39,k),flightAttitude(air,u),air.t*(air.bullet?42:34)-2.4*air.t*u,.73+.27*Math.abs(cos(flightAttitude(air,u))))
+  if(!air.duel||!air.receiver.snag)football(X(ball),Y(ball.x)-elevation*k*.88,M.max(39,k),flightAttitude(air,u),air.t*(air.bullet?42:34)-2.4*air.t*u,.73+.27*Math.abs(cos(flightAttitude(air,u))))
  }
 }
 
@@ -4188,6 +4234,31 @@ function finishLeague(){
   })
  }
  saveLeague()
+}
+function classNeeds(d){
+ return positions.flatMap(pos=>{
+  const group=d.players.filter(p=>p.pos===pos)
+  const seniors=group.filter(p=>d.stage==='Season'&&p.year===3)
+  const back=group.filter(p=>!seniors.includes(p))
+  if(back.length>=2)return []
+  const best=Math.max(0,...back.map(p=>p.ov)),starterOut=seniors.includes(group[0])
+  const risk=back.some(p=>d.risk?.some(v=>v.id===p.id))
+  const priority=(!back.length?100:Math.max(0,82-best))+(starterOut?36:0)+12*seniors.length+(risk?20:0)
+  const fit=p=>(p.scouted?p.ov*.8+p.pot*.2:53+7*p.stars)+clamp(p.interest-p.rival,-45,30)*.3+(p.offer?6:0)
+  const targets=d.pool.filter(p=>p.pos===pos).sort((a,b)=>fit(b)-fit(a))
+  if(!targets.length)return []
+  const reason=[seniors.length?'Graduating '+seniors.map(p=>p.name).join(', '):'',!best?'No returning starter available':back[0].name+' returns at '+best+' OVR',risk?'Transfer risk':''].filter(Boolean).join(' · ')
+  return [{pos,priority,reason,target:targets[0],tag:!best?'STARTER NEEDED':starterOut?'REPLACE SENIOR':risk?'TRANSFER RISK':best<75?'UPGRADE':'DEPTH'}]
+ }).sort((a,b)=>b.priority-a.priority)
+}
+function recommendedClass(d){
+ const needs=classNeeds(d).slice(0,3)
+ return '<section><h3>Recommended recruits</h3><p>Next season’s depth chart, prospect ratings and recruiting interest</p><div class="grid">'+(needs.map(({pos,reason,tag,target:p})=>{
+  const cmd=!p.scouted?'Scout':!p.offer?'Offer':p.pitch
+  const cost=recruitingCost(cmd)
+  const done=p.offer&&p.scouted&&(p.interest>=100||p.visit===d.week)
+  return '<section class="athlete"><small style="color:#ffd365">'+pos+' / '+tag+'</small><h3>'+htmlSafe(p.name)+'</h3><b>'+'★'.repeat(p.stars)+(p.scouted?' / '+p.ov+' OVR':'')+'</b><p>'+htmlSafe(reason)+'</p><small>Interest '+p.interest+'% / Rival '+p.rival+'%</small><div class="buttons">'+action(done?'Contacted':(p.offer&&p.scouted?'Pitch':cmd)+' '+dollars(cost),()=>recruit(p,cmd),done||d.funds<cost)+action('Compare '+pos,()=>filterPos=pos)+'</div></section>'
+ }).join('')||'<p>All positions have two returning players.</p>')+'</div></section>'
 }
 function openings(pos){
  return 2-lineup(pos).filter(p=>dyn.stage!=='Season'||p.year<3).length
@@ -4737,7 +4808,7 @@ function titlePlay(ctx,act,u){
 }
 
 // Increase once per Saturday Blitz prompt, never on page load.
-const blitzRevision=89
+const blitzRevision=90
 const blitzVersion='v'+(blitzRevision/100).toFixed(2)
 function paintArcade(canvas,opening,d,career=false){
  if(canvas.width!==2112){canvas.width=2112;canvas.height=1152}
@@ -5283,7 +5354,7 @@ function onlineFrame(){
  const kickShot=['kick','kickFlight'].includes(phase)&&kick
  const wireBall=ball?{x:ball.x,y:ball.y,z:ball.z||0,pitch:air?flightAttitude(air,clamp(air.t/air.duration,0,1)):-.25,held:ball===carrier,defense:!!ball.d,spin:air?.t>0?air.t*27:0}:null
  return {phase,returnKind:returns?.kind,fair:returns?.fair,reaction:phase==='break'&&msg==='INTERCEPTION'&&air?.stolen&&air.reaction!=null?stamp-air.reaction:null,capThrow:air?.capThrow,score:onlineCanonicalScore(),q,time,down,line,spot,pc,play,downId:online.down,readyAt:online.readyAt,scheme,elapsed,msg,detail,gameClockRunning,
- players:players.map(p=>{const a=pose(p);return {x:p.x,y:p.y,n:p.n,d:p.d,heading:p.heading??(p.d?Math.PI:0),skin:p.skin,motion:p.motion||0,stride:p.stride??p.n,rush:!!p.rush,block:!!a.block,fall:a.fall||0,angle:a.angle||0,reach:a.reach||0,hurdle:a.hurdle||0,lift:a.lift||0,crouch:a.crouch||0,throwT:a.throwing?air.t:null}}),
+ players:players.map(p=>{const a=pose(p);return {x:p.x,y:p.y,n:p.n,d:p.d,netGrab:snagPose(p)||undefined,heading:p.heading??(p.d?Math.PI:0),skin:p.skin,motion:p.motion||0,stride:p.stride??p.n,rush:!!p.rush,block:!!a.block,fall:a.fall||0,angle:a.angle||0,reach:a.reach||0,hurdle:a.hurdle||0,lift:a.lift||0,crouch:a.crouch||0,throwT:a.throwing?air.t:null}}),
  ball:wireBall,carrier:carrier?.n,kick:kickShot?{pat:!!kick.pat,onside:!!kick.onside,yards:kick.yards,flight:kick.flight??0,aim:kick.aim??0,power:kick.power,window:kick.window,recoverAt:kick.recoverAt??45}:null,weather:{snow,rain,lighting,wind},clock:Date.now()}
 }
 function onlineDownReady(){if(!onlineActive())return;online.down++;online.readyAt=onlineNow();online.locked=null}
@@ -5615,10 +5686,10 @@ function onlineReverseField(frame,team,def){
      const held=!!p.d===!!frame.ball?.defense&&p.n===frame.carrier&&frame.ball?.held
      if(held){g.beginPath();g.ellipse(x,y,19*scale,7*scale,0,0,7);g.lineWidth=2;g.strokeStyle='#f6dc62';g.stroke()}
      onlinePlayer(p,x,y,scale,(p.heading??(p.d?Math.PI:0))+Math.PI,{...p,elapsed:frame.elapsed})
-     if(held)football(x+13*scale,y-47*scale,28*scale,-.7)
+     if(held&&!p.netGrab)football(x+13*scale,y-47*scale,28*scale,-.7)
     }
    })
-   if(frame.ball&&!frame.ball.held){
+   if(frame.ball&&!frame.ball.held&&!list.some(p=>p.netGrab)){
     const b=frame.ball,o=old?.downId===frame.downId?old.ball:null,x=o?o.x+(b.x-o.x)*u:b.x,y=o?o.y+(b.y-o.y)*u:b.y,z=o?o.z+(b.z-o.z)*u:b.z
     if(x<=maxX){const [xx,yy]=project(x,y),s=k(x);oval(xx,yy,s*.3,s*.12,'#0d171e66');football(xx,yy-(1.3+z)*s*.8,Math.max(21,s*1.35),b.pitch??-.12,b.spin||0)}
    }
@@ -5772,6 +5843,7 @@ function drawDesk(){
    if(tab==='Roster')html+=depthBoard(d,t);else if(recruiting&&!open||portal&&open){
     if(tab==='Roster')html+='<section class="funds"><h3>'+dollars(d.funds)+' program fund</h3>Earn $10,000 per win or $20,000 in the postseason. Raise a player’s potential by up to 3. Overall improves in the offseason. Seniors graduate before training.</section>'
     if(!recruiting)html+='<h3>'+(portal?'Available transfers':'Depth chart')+'</h3><p>'+d.players.length+' / 22 roster spots filled · '+(portal?'Choose a position to compare transfers.':'Starters appear first at each position.')+'</p>'
+    if(recruiting)html+=recommendedClass(d)
     let needs=positions.filter(pos=>!starter(pos))
     if(needs.length)html+='<p class="warning">Starting vacancies · '+needs.join(' / ')+'</p>'
     let list=recruiting?d.pool.slice().sort((a,b)=>Number(!!b.offer)-Number(!!a.offer)||openings(b.pos)-openings(a.pos)):portal?d.portal:positions.flatMap(lineup)

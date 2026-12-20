@@ -281,13 +281,13 @@ function pollBefore(d){
 }
 function movement(d,i,k){
  const previous=d.polls?.[Math.min(8,d.week)-1]?.indexOf(i)
- if(!(previous>=0))return ''
+ if(d.polls?.[Math.min(8,d.week)-1]?.length!==teams.length||!(previous>=0))return ''
  const n=previous-k
  return '<strong style="display:inline-block;width:46px;color:'+(n>0?'#87f6b0':n<0?'#ff9987':'#a3b8cf')+'">'+(n>0?'▲'+n:n<0?'▼'+(-n):'–')+'</strong>'
 }
 function outlook(d,seeds){
  const week=Math.min(8,d.week),last=d.polls?.[week-1]
- const entrants=last?seeds.slice(0,12).filter(i=>last.indexOf(i)>=12):[]
+ const entrants=last?.length===teams.length?seeds.slice(0,12).filter(i=>last.indexOf(i)>=12):[]
  const ids=list=>list.map(i=>teams[i].id).join(' / ')
  let h='<section><h3>'+(week?'Week '+week:'Preseason')+' • '+(week===8?'Final seeds':'Projected playoff')+'</h3>'
  if(entrants.length)h+='<p style="color:#89f6bb">IN &nbsp; '+ids(entrants)+' &nbsp; • &nbsp; OUT &nbsp; '+ids(last.slice(0,12).filter(i=>!seeds.slice(0,12).includes(i)))+'</p>'
@@ -452,8 +452,30 @@ function nationalTable(d){
  })
  return rows
 }
-function rankings(d){
+// Complete the national poll for saves whose local schedule predates expansion.
+function nationalPollRows(d){
  const rows=nationalTable(d)
+ if(rows.length>=teams.length)return rows
+ const count=rows.length,order=[]
+ for(let i=count;i<teams.length;i++){
+  rows.push({i,w:0,l:0,diff:0,c:0,scores:[]});order.push(i)
+ }
+ for(let k=0;k<Math.min(d.week,8);k++){
+  const roll=noiseStream(7136+d.year*319+k*811)
+  for(let j=0;j<order.length/2;j++){
+   const a=order[j],b=order[order.length-1-j]
+   const m=Math.round((teams[a].off+teams[a].def-teams[b].off-teams[b].def)*.35+roll()*32-16)||1
+   const [x,y]=leagueScore(a,b,m,d.games[k]?.pace||1)
+   rows[a].scores.push(x);rows[b].scores.push(y)
+   rows[a].diff+=x-y;rows[b].diff+=y-x
+   rows[x>y?a:b].w++;rows[x>y?b:a].l++
+  }
+  order.splice(1,0,order.pop())
+ }
+ return rows
+}
+function rankings(d){
+ const rows=nationalPollRows(d)
  return rows.sort((a,b)=>b.w-a.w||b.diff-a.diff||teams[b.i].off-teams[a.i].off)
 }
 function race(d){
@@ -534,17 +556,25 @@ function nationalBoard(d,career){
  const rivalry=d.games.slice(0,8).find(g=>g.opp===rivalOf(d.team))
  let h='<header><div><small>'+teams[d.team].name+' / NATIONAL REPORT</small><h2>Playoff &amp; Heisman</h2></div>'+action('Back',()=>deskOpen(career?'Glory':'Hub'))+'</header>'
  h+='<section><h3>'+derby(d.team,rivalOf(d.team))+'</h3>Rivalry vs '+teams[rivalOf(d.team)].name+' · '+(rivalry?.score?rivalry.score.join(' – '):'Week '+(d.games.indexOf(rivalry)+1))+'<p>'+htmlSafe((d.cups||[]).join('  /  '))+'</p></section>'
- if(d.expanded){
+ {
  const rank=seeds.indexOf(d.team)+1
- h+='<section><h3>'+conferences[conference(d.team)]+' Conference · #'+rank+' nationally</h3><p>'+(p?(rank<=12?'Playoff bid secured':'Missed the playoff'):'Projected '+(rank<=12?'inside':'outside')+' the top 12')+'</p></section>'
+ h+='<section><h3>'+conferences[conference(d.team)]+' Conference · #'+rank+' nationally</h3><p>'+(p?(p.seeds.includes(d.team)?'Playoff bid secured':'Missed the playoff'):'Projected '+(rank<=12?'inside':'outside')+' the top 12')+'</p></section>'
  }
+ const locked=p&&p.seeds.some((i,k)=>i!==seeds[k])
+ if(locked)h+='<p>Existing playoff bracket preserved. The expanded poll applies to the next playoff selection.</p>'
  h+=outlook(d,seeds)
  if(p){
  h+='<h3>'+(p.champ!=null?'National champion · '+school(p.champ):'12-team playoff')+'</h3><div class="grid two">'
- roundsCF.forEach((name,k)=>{h+='<section><h3>'+name+'</h3>'+(p.rounds[k]?.map(m=>[m.a,m.b].map((i,j)=>'<div class="row"'+color(i)+'>'+school(i)+'<b>'+(m.score?.[j]??'–')+'</b></div>').join('')+'<hr>').join('')||'Awaiting results')+'</section>'})
+ roundsCF.forEach((name,k)=>{h+='<section><h3>'+name+'</h3>'+(p.rounds[k]?.map(m=>[m.a,m.b].map((i,j)=>'<div class="row"'+color(i)+'>'+'#'+(p.seeds.indexOf(i)+1)+' '+teams[i].name+'<b>'+(m.score?.[j]??'–')+'</b></div>').join('')+'<hr>').join('')||'Awaiting results')+'</section>'})
  h+='</div>'
  }
- h+='<div class="grid two"><section><h3>National rankings</h3><p>Eight regular-season games. Wins, then point differential. Top 12 qualify. Top four earn byes.</p>'+seeds.map((i,k)=>{const v=rows.find(r=>r.i===i);return (k===12?'<h3>Outside the playoff</h3>':'')+'<div class="row"'+color(i)+'>'+ '<span>'+movement(d,i,k)+school(i)+'</span><b>'+v.w+'–'+v.l+(k<4?' · BYE':'')+'</b></div>'}).join('')+'</section><section><h3>Heisman '+(d.award?'winner · '+htmlSafe(aw[0].name):'watch')+'</h3><p>Week 8 vote • Yards and TDs weighted by position. Wins add up to 25%. Each turnover costs 6 points.</p>'+(d.week?aw.map((v,k)=>'<div class="row"'+color(v.i)+'><span>'+(k+1)+'. '+htmlSafe(v.name)+' · '+teams[v.i].id+' '+v.pos+'<br><small>'+v.yards+' YD / '+v.td+' TD'+(v.record?' / '+v.turn+' TO / '+v.record:'')+'</small></span><b>'+v.points+'</b></div>').join(''):'Race begins after Week 1')+'</section></div>'
+ h+='<div class="grid two"><section><h3>National Top 25</h3><p>Ranked by regular-season wins, then point differential. Top 12 qualify. Top four get a bye.</p>'+seeds.slice(0,25).map((i,k)=>{
+  const v=rows[k],inside=k<12
+  const heading=k===0?(locked?'TOP 12':d.week<8?'PROJECTED PLAYOFF':'PLAYOFF FIELD'):k===12?'PLAYOFF CUTOFF / OUTSIDE TOP 12':''
+  const tint=k<4?'#ffda63':inside?'#87f6b0':'#98b5d7'
+  return (heading?'<h3 style="color:'+tint+';border-top:2px solid currentColor;padding-top:9px">'+heading+'</h3>':'')+
+   '<div class="row pollTeam" style="border-left:4px solid '+tint+';padding-left:8px;'+(i===d.team?'background:#164d49;color:white':'')+'"><span>'+movement(d,i,k)+school(i)+'</span><b>'+v.w+'–'+v.l+(inside&&!locked?' <small style="color:'+tint+'">'+(k<4?'BYE':'CFP')+'</small>':'')+'</b></div>'
+ }).join('')+'</section><section><h3>Heisman '+(d.award?'winner · '+htmlSafe(aw[0].name):'watch')+'</h3><p>Week 8 vote • Yards and TDs weighted by position. Wins add up to 25%. Each turnover costs 6 points.</p>'+(d.week?aw.map((v,k)=>'<div class="row"'+color(v.i)+'><span>'+(k+1)+'. '+htmlSafe(v.name)+' · '+teams[v.i].id+' '+v.pos+'<br><small>'+v.yards+' YD / '+v.td+' TD'+(v.record?' / '+v.turn+' TO / '+v.record:'')+'</small></span><b>'+v.points+'</b></div>').join(''):'Race begins after Week 1')+'</section></div>'
  return h+'<section><h3>Past seasons</h3>'+d.history.filter(v=>v.champion!=null).map(v=>'<p>Year '+(career?v.year+1:v.year)+' · '+teams[v.champion].name+' · Heisman '+htmlSafe(v.heisman.name)+' ('+teams[v.heisman.i].id+')<br>'+htmlSafe(v.trophy||'')+'</p>').join('')+'</section>'
 }
 
@@ -2529,6 +2559,10 @@ function coachScene(t,team,toss){
 
 function render(){
  buttons=[]
+ if(online.active&&settingsOpen){
+  if(['finished','closed'].includes(online.room?.status)){settingsOpen=leavePrompt=false}
+  else return drawControlSettings()
+ }
  if(showIntro>0&&phase!=='desk'){entrance(3.6-showIntro);arcadeButton(1220,24,195,52,'SKIP',()=>{showIntro=0});return}
  if(phase==='final'&&stormAt!=null&&stamp-stormAt<4.2){storm(stamp-stormAt);arcadeButton(1200,25,206,54,'FINAL SCORE',()=>stormAt=null);return}
  if(phase==='onlineIntro'){renderOnlineIntro();return}
@@ -3814,8 +3848,9 @@ function scorebug(){
  bit(returns?'RETURN':phase==='conversion'?'PAT':phase==='kickChoice'?'KICKOFF':phase==='kick'||phase==='kickFlight'?(kick.onside?'ONSIDE':'KICK'):distance(),1043,31,3,sun,'center',170)
  bit(phase==='kickChoice'||(['kick','kickFlight'].includes(phase)&&kick.onside)?'OWN 35':spot===50?'MIDFIELD':spot>50?'OPP '+(100-spot):'OWN '+spot,1043,62,2,white)
  bit('PLAY',1194,24,2,white);bit(phase==='ready'||deadPlayClock?Math.ceil(pc):'-',1194,58,3,pc<6?'#ff765c':sun)
- arcadeButton(1250,11,92,64,muted?'OFF':'SND',toggleSound,steel,white,2.5)
- arcadeButton(1351,11,74,64,'II',()=>{if(online.active){if(confirm('Leave this online match?'))onlineLeave()}else{paused=!paused;aim=null}},steel,white,3)
+ if(!online.active)arcadeButton(1250,11,92,64,muted?'OFF':'SND',toggleSound,steel,white,2.5)
+ if(online.active)arcadeButton(1250,11,175,64,'SETTINGS',openMatchSettings,steel,white,2.7)
+ else arcadeButton(1351,11,74,64,'II',()=>{paused=!paused;aim=null},steel,white,3)
 }
 function pageTurn(step){spread=(spread+step+groups.length)%groups.length;bookOpen=true;bookTime=stamp}
 function selectCall(i){
@@ -3986,10 +4021,13 @@ const controlGroups=[
 function controlsHTML(){
  return '<section><h2>Controls</h2><p>Same inputs in Quick Game, Dynasty and Road to Glory. Road to Glory uses an AI kicker.</p><div class="controlGrid">'+controlGroups.map(([name,rows])=>'<article><h3>'+name+'</h3>'+rows.map(([key,label])=>'<div class="controlRow"><kbd>'+key+'</kbd><span>'+label+'</span></div>').join('')+'</article>').join('')+'</div></section>'
 }
+let leavePrompt=false
+function openMatchSettings(){settingsOpen=true;leavePrompt=false;keys={};aim=null}
+function closeMatchSettings(){settingsOpen=leavePrompt=false;keys={};aim=null}
 function drawControlSettings(){
  buttons=[];g.drawImage(scoreboardPark(),0,0,1440,900);rect(0,0,1440,900,'#090f2055');rect(0,0,1440,98,night);rect(0,92,1440,5,U?.a||sun)
  bit('SETTINGS / CONTROLS',38,48,4,sun,'left')
- arcadeButton(1194,20,218,57,'BACK',()=>{settingsOpen=false;keys={}},steel,white,3)
+ arcadeButton(1194,20,218,57,'BACK',closeMatchSettings,steel,white,3)
  const layouts=[[28,118,674,234],[738,118,674,234],[28,365,674,412],[738,365,674,412]]
  controlGroups.forEach(([name,rows],i)=>{
   let [x,y,w,h]=layouts[i];panel(x,y,w,h,night,"#becbd5");rect(x+4,y+4,w-8,42,U?.c||steel);rect(x+4,y+4,w-8,42,"#040d2288")
@@ -4001,6 +4039,19 @@ function drawControlSettings(){
    text(key,x+21,yy+step/2,17,sun,'left');text(label,x+245,yy+step/2,17,white,'left')
   })
  })
+ if(online.active){
+  bit('ONLINE / MATCH CLOCK CONTINUES',28,830,2.4,sun,'left',595)
+  arcadeButton(666,798,332,65,muted?'SOUND OFF':'SOUND ON',toggleSound,steel,white,2.4)
+  arcadeButton(1020,798,392,65,'LEAVE GAME',()=>leavePrompt=true,'#bc2737',white,3)
+  if(leavePrompt){
+   buttons=[];rect(0,0,1440,900,'#040b1bd9');panel(310,275,820,350,night,paper)
+   bit('LEAVE GAME?',720,346,5,sun)
+   bit('THIS WILL END THE MATCH FOR BOTH PLAYERS',720,416,2.6,white,'center',736)
+   arcadeButton(366,494,337,78,'STAY',closeMatchSettings,steel,white,3)
+   arcadeButton(737,494,337,78,'YES, LEAVE',onlineLeave,'#bd2336',white,3)
+  }
+  return
+ }
  bit('NEXT NEW GAME / QUARTERS '+preferredMinutes+' MIN',28,826,2.4,sun,'left',660)
  arcadeButton(705,798,310,65,'CHANGE LENGTH',()=>setMinutes(lengths[(lengths.indexOf(preferredMinutes)+1)%lengths.length]),steel,white,2.4)
  arcadeButton(1038,798,374,65,muted?'SOUND OFF':'SOUND ON',toggleSound,steel,white,2.4)
@@ -4686,7 +4737,7 @@ function titlePlay(ctx,act,u){
 }
 
 // Increase once per Saturday Blitz prompt, never on page load.
-const blitzRevision=88
+const blitzRevision=89
 const blitzVersion='v'+(blitzRevision/100).toFixed(2)
 function paintArcade(canvas,opening,d,career=false){
  if(canvas.width!==2112){canvas.width=2112;canvas.height=1152}
@@ -5203,6 +5254,7 @@ async function onlineConnect(create){
 function onlineReadyToggle(){if(!online.room||online.pendingReady!==null)return;online.pendingReady=!online.room.ready[online.seat];onlineTick()}
 async function onlineCopy(){let link=onlineRoomLink();try{await navigator.clipboard.writeText(link);online.error='Room link copied.'}catch{online.error='Copy the room link below.'}onlineRefresh()}
 function onlineLeave(){
+ closeMatchSettings()
  const code=online.room?.code,token=online.token
  if(code&&token)roomRequest('leave').catch(()=>{})
  clearInterval(online.timer);Object.assign(online,{room:null,seat:null,token:null,active:false,owner:false,epoch:-1,transfer:null,locked:null,pendingCall:null,pendingReady:null,error:'',busy:false});keys={};aim=null
@@ -5625,7 +5677,7 @@ function renderOnlineDefense(){
   }finally{g=screen}
  }
  buttons.push(...callTargets);g.drawImage(callPanel,960,115)
- arcadeButton(28,826,225,48,'LEAVE MATCH',()=>{if(confirm('Leave this online match?'))onlineLeave()},steel,white,2)
+ arcadeButton(28,826,225,48,'SETTINGS',openMatchSettings,steel,white,2)
  if(online.error)bit(online.error,650,850,1.7,sun,'center',700)
 }
 
@@ -5845,14 +5897,26 @@ C.onpointercancel=()=>aim=null
 window.onblur=()=>{keys={};aim=null;if(!showIntro&&!online.active&&!['desk','menu','final'].includes(phase))paused=true}
 window.onkeyup=e=>keys[e.key.toLowerCase()]=false
 window.onkeydown=e=>{
+ if(phase==='desk'&&screenName==='Online'&&e.target?.id==='roomCode'&&e.key==='Enter'&&!e.isComposing){
+  e.preventDefault()
+  if(!e.repeat&&!online.busy&&!online.room)onlineConnect(false)
+  return
+ }
+ if(online.active&&phase!=='desk'){
+  if(['escape','p'].includes(e.key.toLowerCase())){
+   if(!e.repeat){if(leavePrompt)leavePrompt=false;else if(settingsOpen)closeMatchSettings();else openMatchSettings()}
+   return
+  }
+  if(settingsOpen)return
+ }
  if(phase==='desk'||online.active&&!online.owner||online.transfer)return
  let k=e.key.toLowerCase();if(showIntro>0){if(k===' '||k==='enter')showIntro=0;return}
  if([' ','arrowup','arrowdown'].includes(k))e.preventDefault()
  if(e.repeat)return
  if(phase=='menu'){if(k==='escape'&&settingsOpen){settingsOpen=false;return}if(settingsOpen)return;if(k=='enter'){if(!ac&&window.AudioContext)ac=new AudioContext();quickKickoff()}return}
  if(phase=='final')return
- if(k=='escape'||k=='p'){if(online.active){if(confirm('Leave this online match?'))onlineLeave();return}if(settingsOpen){settingsOpen=false;keys={};return}paused=!paused;aim=null;keys={};return}
- if(paused||wrap)return
+ if(k=='escape'||k=='p'){if(settingsOpen){settingsOpen=false;keys={};return}paused=!paused;aim=null;keys={};return}
+ if(settingsOpen||paused||wrap)return
  if(k==='shift'&&phase==='pass'&&qb.x<spot&&!gloryAIQB()){
   qbRun=!qbRun;aim=null;notifyPlay(qbRun?'BALL TUCKED':'PASS READY');return
  }

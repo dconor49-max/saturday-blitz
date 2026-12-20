@@ -159,11 +159,28 @@
 #desk .chartRow span:nth-child(2){color:#8fd8ff}
 @media(max-width:780px){#desk .depthBoard{grid-template-columns:1fr}#desk .depthBoard aside{position:static}#desk main:not(:has(.arcade)) nav{position:static}}
 #desk .atlasLayout{display:grid;grid-template-columns:2.5fr 1fr;gap:12px;background:#081629;padding:10px;border:2px solid #89a6c4}
-#desk .atlasLayout svg{width:100%;align-self:center}
+#desk .atlasLayout .atlasUSA{width:100%;align-self:center}
 #desk .atlasList{max-height:54vh;overflow:auto}
 #desk .atlasList .row{justify-content:flex-start;gap:12px;font-size:14px}
 #desk .atlasTabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 @media(max-width:720px){#desk .atlasLayout{grid-template-columns:1fr}#desk .atlasList{max-height:33vh}}
+
+#desk[data-scene=Map]{background:repeating-linear-gradient(#0a1931 0 3px,#0c203d 3px 5px);font-family:monospace}
+#desk[data-scene=Map] main{max-width:1170px}
+#desk[data-scene=Map] main header.atlasHead{background:#132c50;border:3px solid #a3b9c9;border-bottom:5px solid #ffd460;border-radius:0;padding:13px 18px;margin-bottom:12px}
+#desk .mapLabel{display:block;width:auto;height:13px;max-width:100%;margin:auto}
+#desk .atlasHead .mapLabel{height:25px;color:#ffda63;margin:8px 0 0;filter:drop-shadow(3px 3px #071026)}
+#desk[data-scene=Map] main button{font-family:monospace;font-weight:900;background:#172e50;color:#fff6d2;border:2px solid #8da6bc;border-radius:0;box-shadow:inset 0 -4px #09172a;padding:12px;text-transform:uppercase}
+#desk .atlasTabs button{flex:1 1 100px}
+#desk[data-scene=Map] main button.active{background:#ffda63;color:#091831;box-shadow:inset 0 -4px #ba8739}
+#desk .atlasTabs button:nth-child(2){border-color:#69d5ff}
+#desk .atlasTabs button:nth-child(3){border-color:#ffcf64}
+#desk .atlasTabs button:nth-child(4){border-color:#c2a4ff}
+#desk .atlasTabs button:nth-child(5){border-color:#72e5a1}
+#desk .atlasUSA{background:linear-gradient(#688fc21c 1px,transparent 1px),linear-gradient(90deg,#688fc21c 1px,transparent 1px),#102644;background-size:24px 24px}
+#desk .atlasList h3{background:#172f51;padding:12px 4px;position:sticky;top:0;margin:0;border-bottom:2px solid currentColor}
+#desk .atlasList .row{border-bottom:1px solid #304668;color:#fff6da;text-transform:uppercase}
+#desk .atlasList .row b{font:900 18px monospace}
 </style>
 <style>
 #desk:not([hidden])::after{content:"";position:fixed;pointer-events:none;inset:0;z-index:90;background:radial-gradient(circle at 12px 6px,#ffd981 3px,transparent 5px) 0 0/96px 12px repeat-x,radial-gradient(circle at 36px 6px,#ef5055 3px,transparent 5px) 0 0/96px 12px repeat-x,radial-gradient(circle at 60px 6px,#74e5b2 3px,transparent 5px) 0 0/96px 12px repeat-x,radial-gradient(circle at 84px 6px,#a1deff 3px,transparent 5px) 0 0/96px 12px repeat-x;box-shadow:inset 0 3px #145b46,inset 0 -4px #a92b3f}
@@ -172,7 +189,7 @@
 #desk section h3::before{content:"❄ ";color:#a6e5ff}
 @media(prefers-reduced-motion:reduce){#desk::before{animation:none!important}}
 #desk .atlasLayout{display:grid;grid-template-columns:2.5fr 1fr;gap:12px;background:#081629;padding:10px;border:2px solid #89a6c4}
-#desk .atlasLayout svg{width:100%;align-self:center}
+#desk .atlasLayout .atlasUSA{width:100%;align-self:center}
 #desk .atlasList{max-height:54vh;overflow:auto}
 #desk .atlasList .row{justify-content:flex-start;gap:12px;font-size:14px}
 #desk .atlasTabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
@@ -310,22 +327,68 @@ function draftCard(d){
  return '<section style="text-align:center;background:linear-gradient(125deg,#081528,var(--school),#081528);border:3px solid var(--accent);padding:24px"><small>NFL DRAFT • CAREER FINALE</small><h2>'+(x.pick?'ROUND '+Math.ceil(x.pick/32)+' • PICK '+x.pick:'UNDRAFTED FREE AGENT')+'</h2><h3>'+x.club+(x.pick?' selects ':' signs ')+htmlSafe(d.name)+'</h3><p>'+d.pos+' / '+teams[d.team].name+' / '+d.ov+' OVR</p></section>'
 }
 let showIntro=0,stormAt=null
+let replaySheet,replayKey
+function pixelCut(key,t,paint){
+ const frame=Math.floor(t*18),id=key+'/'+frame
+ if(id!==replayKey){
+  replaySheet??=pixelSheet(360,225)
+  const screen=g
+  try{
+   g=replaySheet.getContext('2d')
+   g.setTransform(.25,0,0,.25,0,0);g.clearRect(0,0,1440,900)
+   g.imageSmoothingEnabled=false
+   paint(frame/18)
+   replayKey=id
+  }finally{g=screen}
+ }
+ g.save();g.imageSmoothingEnabled=false;g.drawImage(replaySheet,0,0,1440,900);g.restore()
+}
+function sceneFans(y,rows,step,a,b){
+ for(let row=0;row<rows;row++){
+  const top=y+step*row
+  rect(0,top,1440,step,row%2?'#263854':'#34486a')
+  for(let j=0;j<60;j++){
+   const x=j*24+(row%2)*8,n=(j*17+row*7)%11
+   if(j%15===0)continue
+   rect(x,top+8,8,8,complexions[n%5])
+   rect(x-4,top+16,16,12,n<5?a.c:n<7?a.a:n<9?b.c:white)
+   if(n%3===0)rect(x-4,top+4,12,4,n===0?white:b.a)
+  }
+ }
+}
 function entrance(t){
+ pixelCut('walk'+H.id+A.id,t,walkIn)
+ panel(195,801,1050,80,night);bit('NIGHT GAME / '+H.park,720,840,4,sun,'center',990)
+}
+function walkIn(t){
+
  const u=clamp(t/3.6,0,1)
- rect(0,0,1440,900,'#091531');glow(720,330,690,'#44679c77')
+ rect(0,0,1440,900,'#081432')
+ for(let i=0;i<6;i++)rect(0,68+i*32,1440,32,['#101c42','#152552','#182d60','#1c366e','#22427b','#2f5087'][i])
+ for(let j=0;j<72;j++)rect(j*419%1436,j*97%207,4,4,'#a2ceec')
  for(let j=0;j<6;j++){
   const f=(u*1.75+j*.32)%1,x=105+j*242,y=84+j%3*45
-  for(let i=0;i<22;i++){const a=i*6.283/22,r=f*(66+i%4*13);stroke(x+r*.78*cos(a),y+r*.78*sin(a)+44*f*f,x+r*cos(a),y+r*sin(a)+44*f*f,[sun,H.a,'#b1eaff'][j%3],2*(1-f)+.4)}
+  for(let i=0;i<16;i++){
+   const a=i*Math.PI/8,r=Math.sqrt(f)*(65+i%3*16)
+   for(let h=0;h<3;h++){
+    const d=r-h*10
+    if(d<0||f>.96-h*.08)continue
+    const px=Math.round((x+d*cos(a))/4)*4,py=Math.round((y+d*sin(a)+55*f*f)/4)*4
+    rect(px,py,h?4:8,h?4:8,h?[sun,H.a,'#84dfff'][j%3]:white)
+   }
+  }
  }
- onlineStand(0,255,1440,7,37,H,A)
+ sceneFans(255,7,37,H,A)
  rect(0,510,1440,390,'#286240');rect(455,279,530,250,H.c);rect(492,321,456,205,'#080e1c')
- bit(H.name+' '+H.mascot,720,299,3,white,'center',500)
- for(const x of [170,1270]){glow(x,250,290,'#e6f4ff99');for(let j=0;j<8;j++)rect(x-62+(j%4)*32,225+Math.floor(j/4)*28,26,21,white)}
+ for(let i=0;i<6;i++)rect(0,514+i*48,1440,24,'#ffffff0d')
+ for(let x of [470,954])for(let i=0;i<10;i++)rect(x,327+19*i,12,12,(i+Math.floor(t*9))%4?H.a:white)
+ rect(474,279,492,40,night);bit(H.name+' '+H.mascot,720,299,4,white,'center',480)
+ for(const x of [170,1270]){rect(x-76,213,152,76,ink);rect(x-68,220,136,60,'#95bde1');for(let j=0;j<8;j++)rect(x-62+(j%4)*32,225+Math.floor(j/4)*28,26,21,white)}
  onlineUniforms(H,A,()=>{for(let row=3;row>=0;row--)for(let i=-2;i<=2;i++){
  const v=clamp((u-.09*row)*1.28,0,1),k=.65+1.64*v
  onlinePlayer({d:false,n:7+row*5+i,motion:1,stride:t*16+i+row},720+i*(54+139*v),512+285*v-row*13,k,Math.PI)
  }})
- panel(195,801,1050,80,night);bit('NIGHT GAME / '+H.park,720,840,4,sun,'center',990)
+
 }
 let rushCrowd
 function storm(t,homeTeam=H,awayTeam=A){
@@ -2419,17 +2482,13 @@ function burst(x,y,n,party=false){
 }
 function coachPan(t,team,toss){
  if(t<.38)return
- coachPixels??=pixelSheet(360,225)
- const output=g
- try{g=coachPixels.getContext('2d');g.setTransform(.25,0,0,.25,0,0);g.clearRect(0,0,1440,900);coachScene(t,team,toss)}
- finally{g=output}
- g.save();g.imageSmoothingEnabled=false;g.drawImage(coachPixels,0,0,1440,900);g.restore()
+ pixelCut('coach'+team.id+Number(toss),t,frame=>coachScene(Math.max(.38,frame),team,toss))
 }
 function coachScene(t,team,toss){
  if(t<.38)return
  const slide=smoothPose(clamp((t-.38)/.45,0,1)),u=clamp((t-.87)/.92,0,1),kick=Math.max(0,sin(u*2*Math.PI)),anger=sin(Math.PI*u)
  g.save();g.translate(1440*(1-slide),0)
- rect(0,0,1440,900,'#354559');onlineStand(0,0,1440,9,44,team,H||team)
+ rect(0,0,1440,900,'#354559');sceneFans(0,9,44,team,H||team)
  rect(0,390,1440,130,team.c);rect(0,392,1440,9,team.a);bit(team.mascot,714,460,7,white)
  rect(0,520,1440,380,'#367442');rect(0,690,1440,58,'#eeeedd');rect(0,751,1440,8,team.a)
  for(let i of [165,329,1110,1274]){
@@ -2446,9 +2505,17 @@ function coachScene(t,team,toss){
   segment([s*56,-14+foot],[s*82,-11+foot],24,night)
  }
  g.translate(lean,bob);rect(-78,-324,156,174,night,23);rect(-74,-320,148,164,team.c,20);rect(-74,-279,148,12,team.a);bit(team.id,0,-239,5,white)
- oval(0,-366,53,62,night);oval(0,-363,48,56,skin)
- for(let a of [-1,1]){stroke(a*32,-381,a*8,-371,night,7);oval(a*20,-365,5,5,night)}
- oval(0,-335,18,9+anger*6,'#561e1c');stroke(-14,-341,14,-341,white,4)
+ rect(-52,-412,104,92,night);rect(-40,-320,80,12,night)
+ rect(-44,-404,88,76,skin);rect(-32,-328,64,12,'#a76548')
+ rect(-44,-404,88,16,'#442621');rect(-44,-388,12,28,'#442621')
+ for(const d of [-1,1]){
+  const x=d*20
+  rect(x-10,-372,20,12,white);rect(x-4,-372,8,12,ink)
+  rect(x-10,-380,20,8,ink);rect(x-d*10-6,-376,12,8,ink)
+  rect(d*48-8,-380,16,32,ink);rect(d*48-4,-376,8,20,'#536078')
+ }
+ rect(-4,-360,12,8,'#944d38');rect(-20,-344,40,12+Math.round(anger*3)*4,'#481623')
+ rect(-16,-344,32,4,white);rect(-48,-352,8,20,ink);rect(-48,-336,28,4,ink);rect(-28,-340,12,12,night)
  for(let a of [-1,1]){
   const raise=a===1&&toss?clamp(1-u*2.7,0,1):anger*.45
   const elbow=[a*(113+32*anger),-233-122*raise],hand=[a*(92+55*anger-59*raise),-171-238*raise]
@@ -2456,7 +2523,7 @@ function coachScene(t,team,toss){
  }
  const v=toss?clamp(u*1.37,0,1):0
  g.translate(v*264,-402+v*v*779-68*sin(Math.PI*v));g.rotate(v*7.1)
- oval(0,0,53,28,team.c);rect(-53,-1,125,12,team.a,4);bit(team.id,0,-9,2.4,white)
+ rect(-52,-20,104,28,ink);rect(-40,-32,80,12,ink);rect(-44,-16,88,20,team.c);rect(-36,-28,72,16,team.c);rect(-52,4,128,12,team.a);bit(team.id,0,-11,4,white)
  g.restore()
 }
 
@@ -2624,7 +2691,7 @@ function farSection(p,q,k){
  const [a,b,c,d]=q,w=c[0]-d[0]
  if(Math.abs(w)<6||Math.abs(c[1]-d[1])>Math.abs(w)*.6)return false
  const count=Math.min(40,Math.max(4,Math.round(p.width/.66)))
- const frame=(Math.floor(stamp*4)+p.i+p.level)%4
+ const frame=(Math.floor(stamp*(phase==="onlineView"?2:4))+p.i+p.level)%4
  const key=count*4+frame
  let img=crowdBands.get(key)
  if(!img){
@@ -2661,7 +2728,7 @@ function drawBowlPanel(p,from){
  }
  // Actual terraced treads are projected separately from the standing fans.
  const kFar=scaleAt(p.depth)
- if(kFar<13&&!p.student&&!H.prep&&!waveHeight(p.fans[0]?.along||0)){
+ if(!H.prep&&((online.active&&!online.owner&&phase==="onlineView")||(kFar<13&&!p.student&&!waveHeight(p.fans[0]?.along||0)))){
   polygon(q,'#495364')
   if(farSection(p,q,kFar))return
  }
@@ -2689,7 +2756,7 @@ function drawBowlPanel(p,from){
   const hop=p.student&&down>=3?.38*Math.max(0,sin(stamp*8)):hype?Math.max(0,sin(stamp*(p.student?10:8)+f.frame*.64+f.along*16))*.34:0
   const atlas=wave>.25?waveFans[+p.student]:p.student?studentFans[(Math.floor(stamp*9)+f.frame)%4]:bleachers[(frame+f.frame)%4]
   fanSprite(atlas,f.variant,x,y-k*(wave*.62+hop),k*f.size)
-  if(k>4&&f.variant%13===0&&(hype||down>=3||sin(stamp*.55+f.along*5)>.55)){
+  if(phase!=="onlineView"&&k>4&&f.variant%13===0&&(hype||down>=3||sin(stamp*.55+f.along*5)>.55)){
    const a=stamp*8+f.frame,b=y-k*(1.25+hop+wave*.62),tx=x+k*.46*cos(a),ty=b+k*.38*sin(a)
    stroke(x,b+.18*k,tx,ty,H.a,Math.max(1,k*.09))
    stroke(tx,ty,tx+.42*k*sin(a),ty-.39*k*cos(a),f.variant%2?white:H.a,Math.max(1,k*.16))
@@ -4498,22 +4565,43 @@ const campuses=[
  [170,70,'Boise, ID'],[337,155,'Lincoln, NE'],[588,166,'Pittsburgh, PA'],[547,317,'Atlanta, GA']
 ]
 let atlasFocus=-1
+function mapLetters(value,x=0,y=0){
+ let path=''
+ for(const [i,ch] of [...value.toUpperCase()].entries()){
+  const face=glyphs[ch];if(!face)continue
+  for(let j=0;j<7;j++)for(let k=0;k<5;k++)if(parseInt(face[j],32)&(16>>k))path+='M'+(x+i*6+k)+' '+(y+j)+'h1v1h-1z'
+ }
+ return '<path fill="currentColor" d="'+path+'"/>'
+}
+function mapLabel(str){
+ return '<svg class="mapLabel" aria-label="'+str+'" viewBox="0 0 '+(str.length*6-1)+' 7" shape-rendering="crispEdges">'+mapLetters(str)+'</svg>'
+}
+function steppedCoast(raw){
+ const points=raw.match(/\d+/g).map(Number)
+ let x=points[0],y=points[1],d='M'+x+' '+y
+ for(let i=2;i<=points.length;i+=2){
+  const a=points[i%points.length],b=points[(i+1)%points.length],n=Math.max(1,Math.ceil(Math.max(Math.abs(a-x),Math.abs(b-y))/6))
+  for(let j=1;j<=n;j++)d+='H'+Math.round(x+(a-x)*j/n)+'V'+Math.round(y+(b-y)*j/n)
+  x=a;y=b
+ }
+ return d+'Z'
+}
 function leagueMap(){
- const outline='M58 12 L102 31 188 48 280 56 394 56 400 45 438 64 476 70 447 91 482 83 510 96 497 136 513 146 528 112 521 94 553 108 566 138 550 159 578 153 606 129 632 126 661 99 694 94 707 53 727 48 745 86 721 108 712 137 745 150 722 166 694 175 680 191 685 213 660 230 652 264 666 278 631 310 588 351 601 382 637 423 627 452 598 433 567 381 543 378 513 363 479 377 455 365 425 383 398 400 394 432 364 417 336 367 312 361 299 381 271 357 253 325 215 320 192 331 147 315 105 286 84 282 79 258 52 232 39 182 27 151 43 101 53 70 Z'
+ const outline=steppedCoast('M58 12 L102 31 188 48 280 56 394 56 400 45 438 64 476 70 447 91 482 83 510 96 497 136 513 146 528 112 521 94 553 108 566 138 550 159 578 153 606 129 632 126 661 99 694 94 707 53 727 48 745 86 721 108 712 137 745 150 722 166 694 175 680 191 685 213 660 230 652 264 666 278 631 310 588 351 601 382 637 423 627 452 598 433 567 381 543 378 513 363 479 377 455 365 425 383 398 400 394 432 364 417 336 367 312 361 299 381 271 357 253 325 215 320 192 331 147 315 105 286 84 282 79 258 52 232 39 182 27 151 43 101 53 70 Z')
  const regions=['M0 0H230V109H215V500H0Z','M230 0H500V220H548V233H436V500H215V109H230Z','M500 0H800V266H610V250H548V220H500Z','M436 233H548V250H610V266H730V470H436Z']
  const choose=i=>{atlasFocus=i;drawDesk()}
  const active=atlasFocus
- let h='<header><div><small>SATURDAY BLITZ / 36 SCHOOLS</small><h2>Conference map</h2></div>'+action('Back',()=>deskOpen('Main'))+'</header>'
- h+='<div class="atlasTabs">'+action('All',()=>choose(-1),false,active<0?'active':'')+conferences.map((name,i)=>action(name,()=>choose(i),false,active===i?'active':'')).join('')+'</div>'
+ let h='<header class="atlasHead"><div><small>SATURDAY BLITZ / 36 SCHOOLS</small><h2>'+mapLabel('USA MAP')+'</h2></div>'+action('Back',()=>deskOpen('Main'))+'</header>'
+ h+='<div class="atlasTabs">'+action(mapLabel('All'),()=>choose(-1),false,active<0?'active':'')+conferences.map((name,i)=>action(mapLabel(name),()=>choose(i),false,active===i?'active':'')).join('')+'</div>'
  const ids=teams.map((_,i)=>i).filter(i=>active<0||conference(i)===active)
- h+='<div class="atlasLayout"><svg viewBox="0 0 780 478" role="img" aria-label="Continental USA with conference regions and school codes"><defs><clipPath id="country"><path d="'+outline+'"/></clipPath></defs><g clip-path="url(#country)">'+regions.map((path,i)=>'<path d="'+path+'" stroke="#102539" stroke-width="3" fill="'+atlasColors[i]+'" opacity="'+((active<0||active===i)?1:.24)+'"/>').join('')+'</g><path d="'+outline+'" stroke="#eef4df" stroke-width="3" fill="none"/>'
+ h+='<div class="atlasLayout"><svg class="atlasUSA" shape-rendering="crispEdges" viewBox="0 0 780 478" role="img" aria-label="Continental USA with conference regions and school codes"><defs><clipPath id="country"><path d="'+outline+'"/></clipPath></defs><g clip-path="url(#country)">'+regions.map((path,i)=>'<path d="'+path+'" stroke="#102539" stroke-width="3" fill="'+atlasColors[i]+'" opacity="'+((active<0||active===i)?1:.24)+'"/>').join('')+'</g><path d="'+outline+'" stroke="#eef4df" stroke-width="3" fill="none"/>'
  for(const [i,[x,y]] of campuses.entries()){
   const c=conference(i)
-  h+='<g opacity="'+(active<0||active===c?1:.22)+'"><title>'+htmlSafe(teams[i].name+' / '+campuses[i][2])+'</title><rect x="'+(x-16)+'" y="'+(y-11)+'" width="32" height="22" rx="4" fill="#081629" stroke="'+atlasColors[c]+'"/><text x="'+x+'" y="'+(y+5)+'" font-family="monospace" text-anchor="middle" fill="white" font-size="15" font-weight="bold">'+teams[i].id+'</text></g>'
+  h+='<g opacity="'+(active<0||active===c?1:.22)+'"><title>'+htmlSafe(teams[i].name+' / '+campuses[i][2])+'</title><rect x="'+(x-16)+'" y="'+(y-11)+'" width="32" height="22" fill="#081629" stroke-width="2" stroke="'+atlasColors[c]+'"/><g color="#fff8d8" transform="translate('+(x-11)+' '+(y-7)+') scale(2)">'+mapLetters(teams[i].id)+'</g></g>'
  }
  h+='</svg><div class="atlasList">'
  for(let c=0;c<4;c++)if(active<0||active===c){
-  h+='<h3 style="color:'+atlasColors[c]+'">'+conferences[c]+' / 9</h3>'
+  h+='<h3 style="color:'+atlasColors[c]+'">'+mapLabel(conferences[c]+' / 9')+'</h3>'
   for(const i of ids.filter(j=>conference(j)===c))h+='<div class="row"><b style="color:'+atlasColors[c]+'">'+teams[i].id+'</b><span>'+htmlSafe(teams[i].name)+'<br><small>'+campuses[i][2]+'</small></span></div>'
  }
  return h+'</div></div><small>Fictional campuses • Approximate locations</small>'
@@ -4559,7 +4647,7 @@ function athleteScale(height,weight){
  const h=clamp(height||72,64,82)/72
  return [h*clamp((weight||190)/190,.78,1.3),h]
 }
-let menuPaint=0,titleStart=performance.now(),titleStill,titlePark,titleReel,coachPixels
+let menuPaint=0,titleStart=performance.now(),titleStill,titlePark,titleReel
 function pixelSheet(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
 function titlePlay(ctx,act,u){
  const saved=g,oldAir=air
@@ -4598,7 +4686,7 @@ function titlePlay(ctx,act,u){
 }
 
 // Increase once per Saturday Blitz prompt, never on page load.
-const blitzRevision=86
+const blitzRevision=88
 const blitzVersion='v'+(blitzRevision/100).toFixed(2)
 function paintArcade(canvas,opening,d,career=false){
  if(canvas.width!==2112){canvas.width=2112;canvas.height=1152}
@@ -5096,7 +5184,7 @@ async function roomRequest(action,extra={},retry=0){
  if(!tx.committed)throw problem||Error('Room update was not committed. Try again.');
  if(!tx.snapshot.exists())throw Error('Room data unavailable during update; retry.');
  const raw=cloudDecode(tx.snapshot.val());cloudHeartbeat=Date.now();
- if(cloudRef!==b.code){if(cloudWatch)cloudWatch();cloudRef=b.code;cloudWatch=db.onValue(ref,snap=>{cloudCache=cloudDecode(snap.val())},e=>{cloudCache=null;online.error=[e.code,e.message||String(e)].filter(Boolean).join(': ');onlineRefresh()})}
+ if(cloudRef!==b.code){if(cloudWatch)cloudWatch();cloudRef=b.code;cloudWatch=db.onValue(ref,snap=>{cloudCache=cloudDecode(snap.val());pushDefenseFrame(cloudCache)},e=>{cloudCache=null;online.error=[e.code,e.message||String(e)].filter(Boolean).join(': ');onlineRefresh()})}
  cloudCache=raw;
  if(action==='leave'){if(cloudWatch)cloudWatch();cloudWatch=null;cloudRef=null;cloudCache=null}
  return {room:view(raw),seat:result.seat,token:uid};
@@ -5296,9 +5384,24 @@ function onlineStartTurn(room){
  if(st){q=st.q;time=st.time;score=side===0?[...st.score]:[st.score[1],st.score[0]];timeouts=st.timeouts[side];cpuTimeouts=st.timeouts[1-side];warningDone=st.warningDone;Object.assign(wind,st.weather?.wind||{});if(st.weather){snow=st.weather.snow;rain=st.weather.rain;lighting=st.weather.lighting};spot=st.spot;first();cam=spot-5;if(st.sendKick||st.reason==='SECOND HALF KICKOFF')receiveKick(st.sendKick||'kick',spot);else readyDown(false,40)}
  else{if(room.toss?.night)lighting='night';else if(lighting==='night')lighting='day';time=120;spot=25;first();receiveKick('kick',25)}
 }
+// Show same-possession frames immediately. Polling still owns possession transitions.
+function pushDefenseFrame(r){
+ const old=online.room
+ if(!r?.frame||online.owner||!online.active||phase!=='onlineView'||r.status!=='playing'||r.code!==old?.code||r.epoch!==old.epoch||r.active===online.seat)return
+ if(old.frame&&r.frame.clock<=old.frame.clock)return
+ trackDefenseFrame(old.frame,r.frame)
+ online.room={...old,frame:r.frame,call:r.call}
+}
+function trackDefenseFrame(last,f){
+ const gap=f.clock-last?.clock
+ online.blendMs=Number.isFinite(gap)?clamp(gap,90,280):200
+ online.previousFrame=last?.downId===f.downId&&gap<650?last:null
+ online.frameAt=Date.now()
+}
 function receiveRoom(room){
  if(!room)return
- if(room.frame&&room.frame.clock!==online.room?.frame?.clock){online.previousFrame=online.room?.epoch===room.epoch?online.room.frame:null;online.frameAt=Date.now()}
+ if(!online.owner&&online.room?.epoch===room.epoch&&room.status==='playing'&&room.frame?.clock<online.room.frame?.clock)return
+ if(room.frame&&room.frame.clock!==online.room?.frame?.clock)trackDefenseFrame(online.room?.epoch===room.epoch?online.room.frame:null,room.frame)
  const newTurn=online.room?.epoch!==room.epoch;online.room=room
  if(newTurn){broadcastKey=null;online.previousFrame=null;online.viewX=null;online.viewY=null}
  if(room.status==='finished')saveResult(room)
@@ -5355,9 +5458,16 @@ function renderOnlineIntro(){
  const age=onlineNow()-toss.begins-ONLINE_INTRO_MS
  if(toss.night&&age>=0){buttons=[];const h=H,v=A;try{H=a;A=b;entrance(Math.min(3.6,age/1000))}finally{H=h;A=v}return}
  const t=clamp((onlineNow()-toss.begins)/1000,0,ONLINE_INTRO_MS/1000),winner=toss.winner===0?a:b
- rect(0,0,1440,900,'#132a3b');buttons=[]
+ buttons=[]
+ pixelCut('flip'+a.id+b.id+toss.face,t,frame=>coinScene(frame,a,b,toss))
+ panel(286,688,868,133,night)
+ bit(t<2.5?'GOOD LUCK, CAPTAINS':t<4.2?'COIN IS IN THE AIR':toss.face+'  /  '+winner.name+' WINS',720,733,3.7,sun,'center',820)
+ bit(t<4.2?'PREGAME COIN TOSS':winner.name+' RECEIVES THE OPENING KICKOFF',720,788,2.5,white,'center',820)
+}
+function coinScene(t,a,b,toss){
+ rect(0,0,1440,900,'#132a3b')
  let sky=g.createLinearGradient(0,110,0,440);sky.addColorStop(0,'#4d7f99');sky.addColorStop(1,'#b8c8c4');rect(0,95,1440,332,sky)
- onlineStand(0,210,1440,6,36,a,b)
+ sceneFans(210,6,36,a,b)
  rect(0,425,1440,475,'#38774a');for(let i=0;i<8;i++)rect(i*180,425,90,475,'#ffffff07')
  stroke(720,425,720,900,'#e7efe4',6);stroke(0,622,1440,622,'#e7efe48a',3)
  rect(0,0,720,94,a.c);rect(720,0,720,94,b.c);bit(a.name,30,42,4,white,'left',650);bit(b.name,1410,42,4,white,'right',650)
@@ -5377,18 +5487,26 @@ function renderOnlineIntro(){
  const u=clamp((t-2.5)/1.7,0,1),flip=t>=2.5&&t<4.2
  segment([741,ry-89],[763,ry-70],14,complexions[2]);segment([763,ry-70],[765,ry-104-u*14],10,complexions[2])
  if(t>=2.5){const cy=flip?ry-104-188*4*u*(1-u):ry-110,w=flip?Math.max(2,15*Math.abs(Math.cos(u*35))):15
-  oval(765,cy,w+2,15,'#70501a');oval(765,cy,w,13,'#f1c951');if(w>7)text(flip?(Math.floor(u*12)%2?'H':'T'):toss.face==='HEADS'?'H':'T',765,cy+4,11,'#634619')
+  const width=flip?Math.max(4,Math.round(w*2/4)*4):32
+  g.save();g.translate(764,Math.round(cy/4)*4)
+  for(let i=-8;i<=8;i++){
+   const h=Math.max(4,Math.round(width*Math.sqrt(1-(i/8.5)**2)/4)*4)
+   rect(-h-4,i*4+4,2*h+8,4,'#552b16')
+   rect(-h,i*4,2*h,4,i< -5?'#fff5a8':i>5?'#b86217':'#ffc43c')
+  }
+  if(width>=20)bit((flip?cos(u*35)<0:toss.face!=='HEADS')?'T':'H',0,0,4,'#713710')
+  if(!flip)for(let d of [-1,1]){const x=d*48,y=8*Math.round(sin(t*9));rect(x-8,y,20,4,white);rect(x,y-8,4,20,white)}
+  g.restore()
  }
- panel(286,688,868,133,night)
- bit(t<2.5?'GOOD LUCK, CAPTAINS':t<4.2?'COIN IS IN THE AIR':toss.face+'  /  '+winner.name+' WINS',720,733,3.7,sun,'center',820)
- bit(t<4.2?'PREGAME COIN TOSS':winner.name+' RECEIVES THE OPENING KICKOFF',720,788,2.5,white,'center',820)
 }
 let broadcastTurf,broadcastKey,broadcastTime=-Infinity
 function onlineReverseField(frame,team,def){
  const bx=28,by=158,bw=919,bh=522
  const f=frame||{spot:25,line:35,phase:'ready',players:[]},ready=f.phase==='ready',kickShot=f.kick
- const focus=kickShot?(kickShot.onside?47:105):ready?f.spot+5:f.phase==='returnAir'?f.spot:f.ball?.x??f.spot
- const lateral=ready||kickShot?26.65:clamp(f.ball?.y??26.65,10,43)
+ const u=clamp((Date.now()-online.frameAt)/(online.blendMs||200),0,1),old=online.previousFrame
+ const follow=old?.ball&&f.ball?{x:old.ball.x+(f.ball.x-old.ball.x)*u,y:old.ball.y+(f.ball.y-old.ball.y)*u}:f.ball
+ const focus=kickShot?(kickShot.onside?47:105):ready?f.spot+5:f.phase==='returnAir'?f.spot:follow?.x??f.spot
+ const lateral=ready||kickShot?26.65:clamp(follow?.y??26.65,10,43)
  const now=performance.now(),dt=clamp((now-(online.panAt??now))/1000,0,.12)
  online.panAt=now
  if(online.viewX==null||Math.abs(online.viewX-focus)>30){online.viewX=focus;online.viewY=lateral}
@@ -5404,7 +5522,7 @@ function onlineReverseField(frame,team,def){
   returns=f.returnKind?{kind:f.returnKind}:null
   const key=[H.id,A.id,online.room.epoch,f.downId,f.phase,f.returnKind,lighting,snow,rain,score.join()].join('/')
   const moving=!ready&&f.phase!=='break'
-  if(!broadcastTurf||key!==broadcastKey||now-broadcastTime>=(moving?48:120)){
+  if(!broadcastTurf||key!==broadcastKey||now-broadcastTime>=(moving?48:280)){
    broadcastTurf??=pixelSheet(960,600)
    cam=online.bgX=clamp(100-online.viewX-(ready?13:8),-7,94)
    lane=online.bgY=53.3-online.viewY
@@ -5423,7 +5541,7 @@ function onlineReverseField(frame,team,def){
   g.drawImage(broadcastTurf,0,0,1440,900)
   if(!kickShot&&!f.returnKind){stripe(100-f.spot,'#1567e0d9',4);stripe(100-f.line,'#ffda20eb',5)}
  if(frame){
-  const u=clamp((Date.now()-online.frameAt)/200,0,1),old=online.previousFrame
+
   if(kickShot){
    const f0=kickShot.onside?35:kickShot.pat?90:f.spot-7,f1=kickShot.onside?kickShot.recoverAt:109
    const t=frame.phase==='kickFlight'?clamp(kickShot.flight/1.02,0,1):0
@@ -5432,8 +5550,9 @@ function onlineReverseField(frame,team,def){
    if(x<=maxX){const [xx,yy]=project(x,y,z);football(xx,yy,Math.max(23,k(x)*1.6),-.42+.78*smoothPose(t),t*16)}
    const [xx,yy]=project(f0,26.65);onlineUniforms(team,def,()=>onlinePlayer({n:3,d:false},xx+15,yy,k(f0)/27,Math.PI))
   }else{
-   const list=(frame.players||[]).map(p=>{
-    const prev=old?.downId===frame.downId?old.players?.find(v=>v.n===p.n&&v.d===p.d):null
+   const list=(frame.players||[]).map((p,index)=>{
+    const prior=old?.players?.[index]
+    const prev=prior?.n===p.n&&prior.d===p.d?prior:null
     return {...p,x:prev?prev.x+(p.x-prev.x)*u:p.x,y:prev?prev.y+(p.y-prev.y)*u:p.y,heading:prev?prev.heading+Math.atan2(Math.sin(p.heading-prev.heading),Math.cos(p.heading-prev.heading))*u:p.heading}
    }).sort((a,b)=>a.x-b.x)
    onlineUniforms(team,def,()=>{
@@ -5460,6 +5579,7 @@ function onlineReverseField(frame,team,def){
  panel(bx+12,by+12,191,32,'#0f2332df');bit('DEFENSE CAM',bx+108,by+28,1.8,sun)
 }
 
+let callPanel,callPanelKey,callTargets=[]
 function renderOnlineDefense(){
  let room=online.room,frame=room?.frame,st=room?.state,off=room?.active??0,a=onlineTeamInfo(0),b=onlineTeamInfo(1)
  rect(0,0,1440,900,night);buttons=[]
@@ -5484,9 +5604,16 @@ function renderOnlineDefense(){
  bit(frame?.returnKind?(frame.fair?'FAIR CATCH':frame.returnKind.toUpperCase()+' RETURN'):frame?(['','1ST','2ND','3RD','4TH'][frame.down]||'')+' & '+Math.max(0,frame.line-frame.spot)+' / '+Math.ceil(frame.pc)+' PLAY CLOCK':'WAITING FOR SNAP',515,700,3,sun)
  bit(frame?.phase==='break'?frame.msg:frame?.phase==='ready'?'PRE SNAP / '+(frame.scheme||'BASE'):frame?.phase?.toUpperCase()||'KICKOFF',515,750,3,white,'center',790)
  if(frame?.phase==='break')bit(frame.detail||'',515,785,2,white,'center',790)
- panel(965,120,452,745,'#182943');bit('DEFENSIVE COORDINATOR',1191,155,2.6,sun,'center',410)
  const elig=frame?.phase==='ready'&&room.active!==online.seat&&!room.call&&!online.pendingCall&&onlineNow()-frame.readyAt<ONLINE_CALL_MS
  let deadline=frame?Math.max(0,Math.ceil((frame.readyAt+ONLINE_CALL_MS-onlineNow())/1000)):0
+ const hover=callTargets.findIndex(b=>mx>=b.x&&mx<b.x+b.w&&my>=b.y&&my<b.y+b.h)
+ const key=[room.epoch,frame?.downId,frame?.phase,elig,deadline,online.coverage,online.focus,room.call?.coverage,room.call?.focus,hover].join('|')
+ if(key!==callPanelKey){
+  callPanel??=pixelSheet(470,760)
+  const screen=g,offset=buttons.length
+  try{
+   g=callPanel.getContext('2d');g.setTransform(1,0,0,1,-960,-115);g.clearRect(960,115,470,760)
+ panel(965,120,452,745,'#182943');bit('DEFENSIVE COORDINATOR',1191,155,2.6,sun,'center',410)
  bit(elig?'CALL CLOCK '+deadline:room.call&&frame?.phase==='ready'?'CALL LOCKED':frame?.phase==='ready'?'BASE DEFENSE':'LIVE BROADCAST',1191,192,2.5,white,'center',406)
  bit('COVERAGE',986,220,2,white,'left')
  coverageCalls.forEach((name,i)=>arcadeButton(982+(i%2)*212,238+Math.floor(i/2)*54,206,48,name,()=>{if(elig)online.coverage=name},(room.call?.coverage??online.coverage)===name?green:steel,(room.call?.coverage??online.coverage)===name?night:white,1.75))
@@ -5494,6 +5621,10 @@ function renderOnlineDefense(){
  frontCalls.forEach((name,i)=>arcadeButton(982+(i%2)*212,540+Math.floor(i/2)*50,206,44,name,()=>{if(elig)online.focus=name},(room.call?.focus??online.focus)===name?green:steel,(room.call?.focus??online.focus)===name?night:white,1.75))
  if(elig)arcadeButton(982,752,418,54,'LOCK DEFENSE',onlineDefend,sun,night,2.5)
  else bit(room.call?room.call.coverage+' / '+room.call.focus:'STAND BY FOR NEXT DOWN',1191,779,1.9,sun,'center',406)
+   callTargets=buttons.splice(offset);callPanelKey=key
+  }finally{g=screen}
+ }
+ buttons.push(...callTargets);g.drawImage(callPanel,960,115)
  arcadeButton(28,826,225,48,'LEAVE MATCH',()=>{if(confirm('Leave this online match?'))onlineLeave()},steel,white,2)
  if(online.error)bit(online.error,650,850,1.7,sun,'center',700)
 }

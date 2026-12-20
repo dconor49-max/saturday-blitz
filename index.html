@@ -785,7 +785,7 @@ const heatArt=[['1001001','0101010','0011100','1112111','0011100','0101010','100
 function heatChange(n,delta){
  if(n==null)return
  const values=stats.form??={}
- values[n]=clamp((values[n]||0)+delta,-3,3)
+ values[n]=clamp((values[n]||0)+.55*delta,-3,3)
 }
 function heatOf(n){return clamp((stats?.form?.[n]||0)/3,-1,1)}
 function streakBar(){
@@ -979,24 +979,25 @@ function updateEscorts(a,dt){
   a.seam+=(path-a.seam)*Math.min(1,dt*4)
   a.review=(a.review||0)-dt
   if(a.review<=0){
-   a.review=.145
+   a.review=.09
    const taken=new Set()
    for(const p of a.escorts){
     const d=p.cover
-    if(d&&d.x>=carrier.x-.4&&!(d.stun>0)&&!(d.freeUntil>elapsed)&&dist(p,d)<2.1)taken.add(d)
+    if(d&&d.x>=carrier.x-2.4&&!(d.stun>0)&&!(d.freeUntil>elapsed)&&dist(p,d)<2.22)taken.add(d)
     else p.cover=null
    }
    for(const p of a.escorts){
     if(p.cover)continue
     let best=Infinity
     for(const d of defenders){
-     if((d===a.safety&&carrier.x-a.land<(onlineActive()?23:16))||taken.has(d)||d.stun>0||d.freeUntil>elapsed||d.x<carrier.x+.65||d.x<p.x-3)continue
+     if((d===a.safety&&carrier.x-a.land<(onlineActive()?23:16))||taken.has(d)||d.stun>0||d.freeUntil>elapsed||d.x<carrier.x-2.4||d.x<p.x-3.5)continue
      const depth=d.x-carrier.x
-     const cost=dist(p,d)+.76*Math.abs(d.y-a.seam)+.26*depth
+     const eta=clamp(dist(p,d)/20,0,.52)
+     const cost=Math.hypot(d.x+d.vx*eta-p.x,d.y+d.vy*eta-p.y)+.88*Math.abs(d.y-a.seam)+.22*Math.abs(depth)+(depth<0?2:0)
      if(cost<best){best=cost;p.cover=d}
     }
     if(p.cover){
-     taken.add(p.cover);p.cover.tie=0
+     taken.add(p.cover);p.cover.tie=p.cover.tie||0
      p.seal=p.cover.y<a.seam?-1:1
     }
    }
@@ -1005,21 +1006,23 @@ function updateEscorts(a,dt){
  let n=0
  for(const p of a.escorts){
   const d=p.cover,i=n++
-  if(!d||d.stun>0||d.freeUntil>elapsed||d.x<carrier.x-.45){
+  if(!d||d.stun>0||d.freeUntil>elapsed||d.x<carrier.x-2.4){
    if(live)move(p,{x:carrier.x+4+i%3*2,y:clamp(a.seam+(i%2?1:-1)*(2+i%5),1,52)},kick?10.85:10.45,dt)
    continue
   }
   if(dist(p,d)<2.14){
    d.tie=(d.tie||0)+dt*(live?1:.28)
-   if(d.tie>p.hold+(kick?.59:.35)){d.freeUntil=elapsed+(onlineActive()?1.02:.72);p.cover=null;continue}
+   if(d.tie>p.hold+(kick?.59:.35)){d.freeUntil=elapsed+(onlineActive()?.85:.62);d.tie=0;p.cover=null;a.review=0;continue}
    p.engaged=d.engaged=true
+   p.screening=d.screening=true;p.screenAngle=Math.atan2(d.y-p.y,d.x-p.x);d.screenAngle=p.screenAngle+Math.PI
    const near=live?clamp(((kick?15:13)-(d.x-carrier.x))/8,0,1):0
    const drive=(kick?.55:.52)+near*(kick?.72:.62)
    d.y=clamp(d.y+p.seal*dt*drive*(d.tie<.95?3.05:1.35),1,52);d.x+=dt*.45
    move(p,{x:d.x-1.08,y:d.y-p.seal*.56},9,dt)
   }else{
    const lead=clamp((d.x-p.x)/18,0,.6)
-   move(p,{x:carrier.x+clamp(d.x-carrier.x-1.1,1.1,live?21:15),y:d.y+clamp(a.seam-d.y,-7,7)*lead*.68-p.seal*.42},live?(kick?10.72:10.47):9.45,dt)
+   const eta=live?clamp((dist(p,d)-2)/20,0,.39):0
+   move(p,{x:carrier.x+clamp(d.x-carrier.x+(d.x<carrier.x?.8:-1.1)+d.vx*eta,live?-2:1.1,live?21:15),y:clamp(d.y+d.vy*eta+clamp(a.seam-d.y,-7,7)*lead*.68-p.seal*.42,1,52)},live?(kick?10.72:10.47):9.45,dt)
   }
  }
 }
@@ -1027,7 +1030,7 @@ function liveReturnSpeed(){return phase==="returnAir"?1.18:1.08}
 function returnStep(dt){
  const a=returns
  if(wrap){clock(dt);fall(dt);return}
- for(const p of players){p.wasX=p.x;p.wasY=p.y;p.engaged=false}
+ for(const p of players){p.wasX=p.x;p.wasY=p.y;p.engaged=false;p.screening=false}
  a.t+=dt
  if(phase==='returnAir'){
   const u=clamp(a.t/a.duration,0,1)
@@ -1323,10 +1326,15 @@ function chooseKick(onside){
  kick={onside:true,ok:rand()<.20,recoverAt:integer(45,50)}
  return kickFinish()
 }
+// Triangle sweep, center start, same full period as the previous meter.
+function kickNeedle(k){
+ const cycle=(k.t*k.speed/(2*Math.PI)+.25)%1
+ return 1-4*Math.abs(cycle-.5)
+}
 function lock(){
  if(phase!=='kick')return
- let k=kick,v=Math.sin(k.t*k.speed)
- if(k.power===null){k.power=(1+v)/2;k.t=1.45/k.speed;return}
+ let k=kick,v=kickNeedle(k)
+ if(k.power===null){k.power=(1+v)/2;k.t=Math.PI/(2*k.speed);return}
  let powerOK=k.power>=k.minPower&&k.power<=k.maxPower
  let actual=v+(k.wind?.aim||0)-(k.center||0),accuracyOK=Math.abs(actual)<=k.window
  k.aim=actual;k.flight=0
@@ -1591,43 +1599,59 @@ function supportBlocks(dt){
  const laneCenter=clamp(focus.y+(focus.vy*.35),1,52)
  const lanePoint={x:focus.x+5,y:laneCenter}
  const helpers=receivers.filter(p=>p!==protectedPlayer)
+ if(qb!==carrier&&!helpers.includes(qb))helpers.push(qb)
  // Once the ball is secured, free linemen can climb to the next defender.
  for(let i=0;i<5;i++){
   let guard=players[2+i*2]
-  if(!guard.engaged&&guard.x>carrier.x-5)helpers.push(guard)
+  if(!guard.engaged)helpers.push(guard)
  }
  for(let p of players){p.screening=false;p.screenAngle=0}
- let assigned=new Set()
+ // Give first refusal to helpers already in contact, then work outward.
+ for(const p of helpers){
+  let close=3
+  for(const d of defenders)if(!d.engaged&&!d.stun&&!d.shed&&d.x>=focus.x-5){
+   const dx=p.x-d.x,dy=p.y-d.y
+   if(Math.abs(dx)<2&&Math.abs(dy)<2)close=Math.min(close,dx*dx+dy*dy)
+  }
+  p.blockPriority=close<3?close:3+dist(p,lanePoint)
+ }
+ helpers.sort((a,b)=>a.blockPriority-b.blockPriority)
+ const assigned=new Set()
  for(let helper of helpers){
   let best=null,min=Infinity
   for(let d of defenders){
-   if(d.engaged||d.stun>0||assigned.has(d)||d.x<focus.x-4)continue
+   if(d.engaged||d.stun>0||d.shed>0||assigned.has(d)||d.x<focus.x-5)continue
+   if(d.x<focus.x-1&&helper.x>focus.x+1)continue
+   if(d.x>helper.x+10&&helper.x<focus.x-6)continue
    let lead=front&&elapsed<2.35&&Math.sign(d.y-26)===front.side?([24,25,30,31].includes(play)?6:2):0
    const threat=d.x>=focus.x&&d.x<focus.x+8&&Math.abs(d.y-laneCenter)<4
-   let cost=dist(d,helper)-(threat?1.2:0)-lead+.65*dist(d,lanePoint)-(helper.assignment===d?3:0)
+   const reachTime=clamp(dist(d,helper)/17,0,.52)
+   const intercept=Math.hypot(d.x+(d.vx||0)*reachTime-helper.x,d.y+(d.vy||0)*reachTime-helper.y)
+   let cost=intercept-(dist(d,helper)<1.8?6:0)-(threat?3.8:0)-lead+.54*dist(d,lanePoint)-(helper.assignment===d?2.35:0)
    if(cost<min){min=cost;best=d}
   }
   if(gloryWRActive()&&helper===gloryPlayer()&&gloryRoute(helper,dt)){helper.assignment=null;continue}
   helper.assignment=best
-  if(front&&front.open&&elapsed<1.36&&helper.n===18&&front.side===1){best=defenders.find(d=>d.n===23);helper.assignment=best}
+  if(front&&front.open&&elapsed<1.36&&helper.n===18&&front.side===1){best=defenders.find(d=>d.n===23&&!assigned.has(d)&&!d.engaged&&!d.stun&&!d.shed)||best;helper.assignment=best}
   if(best)assigned.add(best)
-  let speed=receivers.includes(helper)?8.65:5.83
+  let speed=receivers.includes(helper)?9.25:helper===qb?7.4:6.35
   if(!best){
-   move(helper,{x:Math.min(108,focus.x+4),y:clamp(laneCenter+(helper.n%2?4:-4),1,52)},speed,dt)
+   move(helper,{x:Math.min(108,focus.x+3+helper.n%5),y:clamp(laneCenter+(helper.n%2?1:-1)*(2+helper.n%6),1,52)},speed,dt)
    continue
   }
   let gap=Math.max(.1,dist(best,focus))
-  let reach=1.05
-  let goal={x:best.x+(focus.x-best.x)*reach/gap+clamp(best.vx*.025,-.7,.7),y:best.y+(laneCenter-best.y)*reach/gap+clamp(best.vy*.045,-.85,.85)}
+  const eta=clamp((dist(best,helper)-1.7)/16,0,.44)
+  const goal={x:best.x+(focus.x-best.x)*1.06/gap+clamp((best.vx||0)*eta,-2.8,2.8),
+   y:best.y+clamp((laneCenter-best.y)/gap,-1,1)+clamp((best.vy||0)*eta,-2.8,2.8)}
   goal.x=clamp(goal.x,-9,108);goal.y=clamp(goal.y,.5,52.8)
   move(helper,goal,speed,dt)
-  if(dist(helper,best)>1.73||best.shed>0)continue
+  if(dist(helper,best)>1.85||best.shed>0)continue
   let angle=Math.atan2(best.y-helper.y,best.x-helper.x)
   helper.screening=best.screening=true
   helper.screenAngle=angle;best.screenAngle=angle+Math.PI
   best.contact=(best.contact||0)+dt
   if(best.contact>.49+(U.off-D.def)*.006+(front?.open?.26:0)){
-   best.shed=1.65;best.contact=0
+   best.shed=1.04;best.contact=0;helper.assignment=null
   }
  }
 }
@@ -1645,7 +1669,7 @@ function coverageCut(d,p,goal,speed){
  let c=p.routeCut
  if(!c||dist(goal,p)>5)return {goal,speed}
  let age=elapsed-c.at,lag=clamp(.19+c.sharp*.14+(90-D.def)*.002,.18,.36)
- lag*=1-.28*(d.anticipate||0)
+ lag*=(1-.28*(d.anticipate||0))*(1-.18*(d.shade||0))
  if(age<0||age>lag+1.55)return {goal,speed}
  let progress=clamp((age-lag)/.38,0,1),w=1-progress*progress*(3-2*progress)
  let oldX=c.x+c.ux*routeSpeed(p)*Math.min(age,lag),oldY=c.y+c.uy*routeSpeed(p)*Math.min(age,lag)
@@ -1997,6 +2021,21 @@ function alignDefense(){
   }
  }
  onlineAlign()
+ shadeStreaks()
+}
+function shadeStreaks(){
+ for(const d of defenders){
+  d.shade=0
+  if(d.rush||d.spy||d.onlineBlitz||d.onlineShell||!d.mark)continue
+  const heat=heatOf(d.mark.n)
+  if(!heat)continue
+  const press=heat>0?heat:heat*.52
+  d.shade=press
+  d.x=clamp(d.x-1.75*press,spot+.8,107)
+  d.y=clamp(d.y+(d.mark.y-d.y)*.48*Math.max(0,press),1,52)
+  d.react*=1-.24*press
+  if(press>.52){d.lockedRoute=true;d.carry=true}
+ }
 }
 function prepareSnap(){
  let run=isRun()
@@ -2156,11 +2195,12 @@ function catchMeter(d,r=air.receiver){
  const pressure=clamp((double?.69:tight?.46:.16)+quality*.20+clamp((1.65-gap)/1.65,0,1)*.12,0,1)
  const hands=leagueGame||onlineActive()?clamp((playerRating(r.n,'skill',U.off)-75)/25,-1,1):0
  const training=gloryWRActive()?clamp(glory.handTraining||0,0,5):0
- const depth=clamp((ball.x-spot-6)/44,0,1),heat=heatOf(r.n)
+ const distanceFromQB=Math.hypot(ball.x-(air?.fromX??qb.x),ball.y-(air?.fromY??qb.y))
+ const depth=clamp(distanceFromQB/68,0,1),heat=heatOf(r.n)
  const m={coverage,duration:(double?.84:.89)-.115*pressure+.055*hands+.016*training,window:clamp((.054-.024*pressure)*physical(r).reach*(1+.28*hands+.075*training)*(double?.93:1.14),.028,double?.037:.086),near:.171-.032*pressure,center:.58+rand()*.27}
- m.duration*=1-.11*depth+.04*heat
- m.window*=(1-.30*depth)*(1+.19*heat)
- m.near=Math.max(.132,m.near*(1-.14*depth))
+ m.duration*=.989-.15*depth+.04*heat
+ m.window*=(.94-.36*depth)*(1+.19*heat)
+ m.near=Math.max(.132,m.near*(.985-.16*depth))
  return m
 }
 function securePick(d){
@@ -2763,7 +2803,7 @@ function simulatePlay(dt){
  rush.x=spot+.9-Math.min(elapsed*.48,1.6)+Math.sin(elapsed*6+i)*.11
  move(block,{x:rush.x-1.58,y:rush.y-leverage},4,dt)
  }
- else if(phase!=='run'||block.x>carrier.x-5){
+ else if(phase!=='run'){
   const target=phase==='flight'?air.receiver:carrier
   const gap=dist(block,rush)
   if(gap<1.66&&elapsed>=(block.retry||0)&&!rush.stun&&dist(rush,target)>1.6){
@@ -2774,7 +2814,7 @@ function simulatePlay(dt){
   }
   const reach=1.14/Math.max(1,dist(target,rush))
   move(block,{x:rush.x+(target.x-rush.x)*reach,y:rush.y+(target.y-rush.y)*reach},5.8,dt)
- }else move(block,{x:carrier.x-2,y:carrier.y+(i-2)*2.4},5.3,dt)
+ }
  }
  if(phase==='run')supportBlocks(dt)
  for(let p of defenders){
@@ -2852,6 +2892,10 @@ function simulatePlay(dt){
  if(m&&dist(p,m)<3&&(!m.routeCut||elapsed-m.routeCut.at>1.8))speed*=.9
  }
  if(phase!=='flight')p.covering=goal===p.base?null:m
+ if(m&&m===p.mark&&p.shade&&dist(p,m)<9){
+  speed*=1+.039*p.shade
+  goal={x:goal.x+(m.x-goal.x)*.37*p.shade,y:goal.y+(m.y-goal.y)*.42*p.shade}
+ }
  if(m&&m===p.mark&&p.anticipate&&dist(p,m)<8){
    speed*=1+.048*p.anticipate
    goal={x:goal.x,y:goal.y+clamp(m.vy*.18,-1.1,1.1)*p.anticipate}
@@ -3134,7 +3178,7 @@ function render(){
   const heat='#35d977'
   rect(Math.max(370,lo),620,Math.max(0,Math.min(1070,hi)-Math.max(370,lo)),26,heat)
  }
- let x=720+350*Math.sin(k.t*k.speed);text('▼',x,599,28);rect(x-3,620,6,33,white)
+ let x=720+350*kickNeedle(k);text('▼',x,599,28);rect(x-3,620,6,33,white)
  if(wind.speed)bit(windLabel(),720,575,2,sun)
  bit(((gloryGame?'AI / ':'')+'GREEN BOTH / '+(k.pat?'95':'80')+'%   RED / MISS')+(p?'':' / '+Math.round(k.power*67+(k.wind?.range||0))+' YD'),720,708,2.5,white)
  g.restore()
@@ -3839,7 +3883,7 @@ function field(stormView=false){
  }
  weatherLighting()
  if(aim){
- let a=throwPlan(),n=Math.ceil(a.len),t=ground(a.x,a.y)
+ let a=throwPlan(),n=Math.ceil(a.len),t=ground(a.x,a.y),guide=aimTint(heatOf(qb.n))
  let selected=a.receiver
  let markX=X(selected),markY=Y(selected.x)-scaleAt(selected.x)*2.25
  if(markY>111&&markX>23&&markX<1417){
@@ -3849,40 +3893,57 @@ function field(stormView=false){
  }
  for(let i=1;i<=n;i++){
  let u=i/n,pt=passPoint(a,u)
- oval(...pt,3.6,3.6,a.back?gold:lime)
+ oval(...pt,4.7,4.7,'#071926ae');oval(...pt,3.55,3.55,guide)
  }
  if(wind.speed){
   let raw=ground(a.rawX,a.rawY)
   oval(...raw,12,5,'#e4e9ff44');stroke(raw[0]-8,raw[1],raw[0]+8,raw[1],white,1.4)
   stroke(raw[0],raw[1]-6,raw[0],raw[1]+6,white,1.4)
  }
- oval(...t,18,8,lime);oval(...t,13,5,'#163431')
- stroke(t[0],t[1],t[0],t[1]-30,lime,2)
+ oval(...t,20,10,'#091421bc');oval(...t,18,8,guide);oval(...t,13,5,'#112337')
+ stroke(t[0],t[1],t[0],t[1]-30,guide,3)
  let tagX=clamp(t[0],57,1383),tagY=clamp(t[1]-50,111,690)
  rect(tagX-46,tagY-14,92,28,ink)
  text(Math.round(dist(qb,a))+' YD',tagX,tagY,18,white)
  }
 }
 
+function aimTint(heat){
+ if(Math.abs(heat)<.025)return lime
+ const t=clamp(Math.abs(heat),0,1)
+ return heat<0?'hsl(212,95%,'+(82-51*t)+'%)':'hsl(354,93%,'+(82-50*t)+'%)'
+}
 function routePreview(){
  const venue=stadiumMatch(),noisy=venue.away&&(down>=3||venue.rival)
  if(noisy){panel(478,102,484,41,night);bit('CROWD NOISE / CHECK ROUTES',720,123,2.35,sun)}
- for(let p of receivers){
-  if(isRun()&&p!==rb)continue
-  if(noisy&&p!==receivers[primary[play]]&&sin(stamp*4+p.n)>(venue.rival?.1:.48))continue
-  let main=p===receivers[primary[play]],points=[p,...p.path].map(a=>[X(a),Y(a.x)])
+ const key=isRun()?rb:receivers[primary[play]]
+ for(let p of [...receivers.filter(v=>v!==key),key]){
+  if(!p||isRun()&&p!==rb)continue
+  if(noisy&&p!==key&&sin(stamp*4+p.n)>(venue.rival?.1:.48))continue
+  let main=p===key,points=[p,...p.path].map(a=>[X(a),Y(a.x)])
   if(points.length<2)continue
-  let c=main?'#ffda6edc':'#f5ffff91'
-  g.save();g.lineCap='round';g.lineJoin='round';g.beginPath();g.moveTo(...points[0])
+  let c=main?'#ffda55':'#cdf4ffcb'
+  g.save();g.lineCap='round';g.lineJoin='round';g.beginPath();g.moveTo(...points[0]);const bends=[]
   for(let j=1;j<points.length-1;j++){
    let a=points[j-1],b=points[j],d=points[j+1]
    let blend=(v)=>blend2(b,v,M.min(.35,17/M.max(1,M.hypot(b[0]-v[0],b[1]-v[1]))))
-   g.lineTo(...blend(a));g.quadraticCurveTo(...b,...blend(d))
+   const enter=blend(a),exit=blend(d)
+   g.lineTo(...enter);g.quadraticCurveTo(...b,...exit)
+   if(Math.abs(Math.sin(Math.atan2(d[1]-b[1],d[0]-b[0])-Math.atan2(b[1]-a[1],b[0]-a[0])))>.36)bends.push(blend2(b,blend2(enter,exit,.5),.5))
   }
   let b=points.at(-1),a=points.at(-2)
-  g.lineTo(...b);g.strokeStyle=c;g.lineWidth=main?3.3:1.85;g.stroke()
-  let theta=M.atan2(b[1]-a[1],b[0]-a[0])
-  for(let d of [-.55,.55])stroke(...b,b[0]-11*cos(theta+d),b[1]-11*sin(theta+d),c,2.1)
+  const theta=M.atan2(b[1]-a[1],b[0]-a[0]),size=main?15:11
+  g.lineTo(b[0]-cos(theta)*size*.5,b[1]-sin(theta)*size*.5)
+  g.strokeStyle='#09203688';g.lineWidth=main?7:4.4;g.stroke()
+  if(!main)g.setLineDash([10,5])
+  g.strokeStyle=c;g.lineWidth=main?4.2:2.25;g.stroke();g.setLineDash([])
+  for(const [cx,cy] of bends){
+   oval(cx,cy,main?4.4:3,main?4.4:3,'#072337')
+   oval(cx,cy,main?3:2,main?3:2,c)
+  }
+  g.translate(...b);g.rotate(theta)
+  g.beginPath();g.moveTo(3,0);g.lineTo(-size,size*.51);g.lineTo(-size*.67,0);g.lineTo(-size,-size*.51)
+  g.closePath();g.lineWidth=2;g.strokeStyle='#092036cf';g.stroke();g.fillStyle=c;g.fill()
   g.restore()
  }
 }
@@ -4124,10 +4185,12 @@ function sprite(b,armsOnly=false){
  const [bodyW,bodyH]=gloryGame&&!p.d&&p.n===glorySlot()?athleteScale(glory.height,glory.weight):[1,1]
  if(!armsOnly&&!p.d&&!p.preview&&['ready','pass','run','trick','flight','rush','onlineView'].includes(phase)){
   const heat=p.netHeat??heatOf(p.n)
-  if(heat){
-   const size=clamp(Math.round(3*k),2,4),hot=heat>0
+  if(Math.abs(heat)>=.18){
+   g.save();g.globalAlpha*=.56+.25*Math.abs(heat)
+   const size=clamp(Math.round(2*k),1,2),hot=heat>0
    const art=heatArt[+hot]
    for(let i=0;i<7;i++)for(let j=0;j<7;j++)if(art[i][j]!=='0')rect(Math.round(x)+(j-3.5)*size,Math.round(y)+3+i*size,size,size,hot?(art[i][j]==='2'?'#ffea67':'#ff5818'):art[i][j]==='2'?white:'#75ecff')
+   g.restore()
   }
  }
  g.save();g.translate(x,y);g.rotate(angle);g.scale(k*(.755-.13*clamp((p.squeeze||0)/.12,0,1))*bodyW,k*bodyH)
@@ -5214,7 +5277,7 @@ function gloryAutoKick(dt){
  }else{
   let quality=clamp(.87+(U.off-80)*.006-(kick.pat?0:Math.max(0,kick.yards-35)*.011),.25,.97)
   let error=(rand()<quality?(rand()-.5)*1.75:(rand()<.5?-1:1)*(1.13+rand()*1.3))*kick.window
-  kick.t=Math.asin(clamp(error+(kick.center||0)-(kick.wind?.aim||0),-.99,.99))/kick.speed
+  kick.t=clamp(error+(kick.center||0)-(kick.wind?.aim||0),-.99,.99)*Math.PI/(2*kick.speed)
   lock()
  }
  return true
@@ -5497,7 +5560,7 @@ function titlePlay(ctx,act,u){
 }
 
 // Increase once per Saturday Blitz prompt, never on page load.
-const blitzRevision=100
+const blitzRevision=101
 const blitzVersion='v'+(blitzRevision/100).toFixed(2)
 function weeklyWire(d){
  const k=d.week-1,game=d.games[k]

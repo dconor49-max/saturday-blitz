@@ -268,6 +268,7 @@ function sound(type){
  else{let b=ac.createBuffer(1,ac.sampleRate*d,ac.sampleRate),a=b.getChannelData(0),x=0;for(let i=0;i<a.length;i++)a[i]=x=.84*x+.16*(Math.random()*2-1);o=ac.createBufferSource();o.buffer=b}
  g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(v,at+d*.14);g.gain.exponentialRampToValueAtTime(.0001,at+d);o.connect(g).connect(outputBus);o.start(at);o.stop(at+d)
  }
+ if(type==='doink'){note(465,0,.55,.22);note(924,0,.36,.12);note(1387,.01,.28,.07);return}
  if(type==='stands'){
   note(0,0,2.65,(down===4?.82:.55)*(H?.prep?.48:stadiumMatch().rival?1.24:1))
   note(0,.24,1.55,H?.prep?.15:.32)
@@ -780,16 +781,39 @@ function mascotCall(name){
 </script><script>
 let stats
 function resetStats(){stats={attempts:0,complete:0,passYds:0,passTD:0,picks:0,sacks:0,rushYds:0,plays:0}}
+const heatArt=[['1001001','0101010','0011100','1112111','0011100','0101010','1001001'],['0001000','0011101','1011111','1112111','1122211','0122210','0011100']]
+function heatChange(n,delta){
+ if(n==null)return
+ const values=stats.form??={}
+ values[n]=clamp((values[n]||0)+delta,-3,3)
+}
+function heatOf(n){return clamp((stats?.form?.[n]||0)/3,-1,1)}
+function streakBar(){
+ const p=phase==='flight'?air?.receiver:carrier
+ if(!p||p.d||!['pass','rush','run','trick','flight'].includes(phase))return
+ const v=heatOf(p.n),color=v>0?'#ff9141':v<0?'#84dfff':white
+ panel(18,742,246,48,night)
+ bit('#'+jerseyFor(p)+' / '+(v>0?'HOT STREAK':v<0?'COLD STREAK':'NEUTRAL'),141,757,2,color)
+ rect(34,773,214,7,'#425370');rect(141+Math.min(0,v)*107,773,107*Math.abs(v),7,color);rect(140,770,2,13,white)
+ if(phase==='pass'&&p.sprint){rect(34,784,214,3,'#4e5466');rect(34,784,214*clamp(1-p.sprint/4,0,1),3,green)}
+}
 function recordPlay(result,x){
  logLeaguePlay(result,x);logGloryPlay(result,x)
  let yards=Math.floor(Math.min(100,x))-spot
- const form=stats.form??={}
- const change=/INTERCEPTION|FUMBLE/.test(result)?-2:/INCOMPLETE|BATTED|SACK/.test(result)||yards<0?-1:x>=100?2:yards>=7||x>=line?1:0
- for(const key of Object.keys(form))form[key]*=.88
- const involved=new Set(air?.released?[7,air.receiver?.n]:[carrier?.n])
- for(const n of involved)if(n!=null)form[n]=clamp((form[n]||0)+change,-3,3)
+ const pass=air?.released,n=carrier?.n,arm=air?.passer??7
+ if(/FUMBLE/.test(result))heatChange(n,-2)
+ else if(/INTERCEPTION|PICKED OFF/.test(result))heatChange(arm,-2)
+ else if(air?.drop)heatChange(air.receiver.n,-1.5)
+ else if(/INCOMPLETE|BATTED/.test(result)){
+  if(!air?.duel&&air?.receiver&&dist(ball,air.receiver)>3.5)heatChange(arm,-1)
+ }else if(/SACK/.test(result)||yards<0)heatChange(n,-1)
+ else{
+  const gain=x>=100?2:x>=line||yards>=10?1:yards>=4?.55:0
+  if(pass){heatChange(arm,Math.max(.28,gain*.75));heatChange(n,Math.max(.38,gain))}
+  else if(gain)heatChange(n,gain)
+ }
  if(film.length&&!onlineActive()){
-  const entry={...film.at(-1),down,shortYardage:line-spot<=3,red:spot>=80,success:yards>=6||x>=line}
+  const entry={...film.at(-1),...(film.at(-1).scramble?{side:Math.sign(carrier.y-26)}:{}),down,shortYardage:line-spot<=3,red:spot>=80,success:yards>=6||x>=line}
   stats.tape=[...(stats.tape||[]),entry].slice(-48)
  }
  stats.plays++
@@ -935,6 +959,7 @@ function coastOutside(p,dt){
  if(u>=1){p.motion=p.vx=p.vy=p.turnLean=0;delete p.exit}
 }
 function finishReturn(label,x,lost){
+ if(lost||x>=100||x-returns.land>29||x-returns.land<0)heatChange(carrier.n,lost?-2:x>=100?2:x<returns.land?-1:1)
  const a=returns;returns=null;gameClockRunning=false;keys={};arm=0;maneuver=null;if(x<100)gear=null
  if(lost||x>=100||x<=0){
   if(!lost&&x>=100){
@@ -1079,7 +1104,17 @@ function timeoutBreak(callback){
  warningPending=false;warningDone=true
  announce('TWO-MINUTE TIMEOUT','SCALED TO THE SHORT QUARTER',.95,callback)
 }
+function weatherFront(){
+ if(q<2||q>4||stats.weatherQ===q||onlineActive()&&online.room.state?.weather?.quarter===q)return
+ stats.weatherQ=q
+ if(rand()>.14)return
+ if(snow||rain)snow=rain=false
+ else{snow=rand()<.43;rain=!snow}
+ wind=windRoll()
+ stats.frontLabel=snow?'SNOW STARTING':rain?'RAIN STARTING':'SKIES CLEARING'
+}
 function readyDown(resume=false,playClock=25){
+ weatherFront()
  onlineDownReady();formation();pc=playClock;gameClockRunning=q<=4&&time>0&&resume;deadPlayClock=false;pendingDown=false;checkpoint()
 }
 function canTimeout(){
@@ -1295,7 +1330,12 @@ function lock(){
  let powerOK=k.power>=k.minPower&&k.power<=k.maxPower
  let actual=v+(k.wind?.aim||0)-(k.center||0),accuracyOK=Math.abs(actual)<=k.window
  k.aim=actual;k.flight=0
- k.ok=powerOK&&accuracyOK
+ const greenKick=powerOK&&accuracyOK
+ k.ok=greenKick&&(k.onside||rand()<(k.pat?.95:.80))
+ if(!k.ok&&!k.onside&&powerOK){
+  k.doink=!k.pat&&(greenKick||Math.abs(actual)<k.window*1.24)&&rand()<.46
+  if(greenKick||k.doink)k.aim=(actual<0?-1:1)*k.window*(k.doink?1:1.26)
+ }
  deadPlayClock=false;gameClockRunning=q<=4&&!k.pat&&!k.onside;phase='kickFlight';sound('snap')
 }
 function kickFinish(){
@@ -1312,7 +1352,8 @@ function kickFinish(){
   return announce('ONSIDE FAILED',D.name+' BALL AT '+fieldPosition(opponentStart(k.recoverAt)),1.45,()=>simulate(opponentStart(k.recoverAt)))
  }
  if(ok){score[0]+=k.pat?1:3;sound('catch')}
- announce(ok?'GOOD  +'+(k.pat?1:3):k.power<k.minPower?'KICK SHORT':k.power>k.maxPower?'TOO MUCH POWER':v<0?'WIDE LEFT':'WIDE RIGHT',k.yards+' YARD '+(k.pat?'PAT':'FIELD GOAL'),1.35,
+ if(k.doink&&!k.rang)sound('doink')
+ announce(k.doink?'DOINK / NO GOOD':ok?'GOOD  +'+(k.pat?1:3):k.power<k.minPower?'KICK SHORT':k.power>k.maxPower?'TOO MUCH POWER':v<0?'WIDE LEFT':'WIDE RIGHT',k.yards+' YARD '+(k.pat?'PAT':'FIELD GOAL'),1.35,
   ()=>ok||k.pat?kickoffChoice():simulate(Math.max(20,opponentStart(spot))))
 }
 function delayPenalty(){
@@ -1390,7 +1431,7 @@ function step(dt){
   }
   if(!gloryAutoKick(dt))kick.t+=dt;return
  }
- if(phase==='kickFlight'){if(!kick.pat&&!kick.onside)clock(dt);kick.flight+=dt;if(kick.flight>=1.02)kickFinish();return}
+ if(phase==='kickFlight'){if(!kick.pat&&!kick.onside)clock(dt);kick.flight+=dt;if(kick.doink&&!kick.rang&&kick.flight>=.837){kick.rang=true;sound('doink')}if(kick.flight>=1.02)kickFinish();return}
  if(phase==='ready'){
   tickDeadBall(dt)
   if(tryTwo){if(pc<=0)delayPenalty();return}
@@ -1409,11 +1450,11 @@ function step(dt){
 const groups=['Spread','Air raid','Trips right','Pistol','Bunch','Split backs','Zone','Vertical','Trick','Pro set']
 const hotkeys='1234567890-=zxcv'
 const formations=[[8,17,36,45],[7,19,34,46],[8,34,39,45],[9,21,32,44],[10,33,36,39],[6,16,37,47],[8,20,32,44],[15,21,33,40],[8,20,32,45],[8,15,36,45]]
-const plays=['Quick Slants','Post Corner Switch','Power Sweep','Slip Screen','Mesh Drive','Mills Post Dig','Snag Triangle','Sail','Switch Wheel','Y Cross','Bubble Screen','Slot Fade','Double Move','Dagger Switch','Texas Angle','Post Wheel','Bunch Pivot','Choice Levels','Bunch Flood','Double Post','Slot Rail','HB Draw','Read and Return','Fade Stop','Stretch Left','Sail Right','Inside Zone','Shallow Mesh','Crossfire','Wheel Divide','Toss Left','Hail Mary','Double Reverse Flea Flicker','Statue of Liberty','Tunnel Screen','Slot Cross','Trap Left','Boundary Drive','China Corner','Sail Overload']
+const plays=['Quick Slants','Post Corner Switch','Power Sweep','Slip Screen','Mesh Drive','Mills Post Dig','Snag Triangle','Sail','Switch Wheel','Y Cross','Bubble Screen','Slot Fade','Double Move','Dagger Switch','Texas Angle','Post Wheel','Bunch Pivot','Choice Levels','Bunch Flood','Double Post','Slot Rail','HB Draw','Read and Return','Fade Stop','Stretch Left','Sail Right','Inside Zone','Shallow Mesh','Crossfire','Wheel Divide','Toss Left','Hail Mary','Double Reverse Flea Flicker','Halfback Pass','Fake Punt','Slot Cross','Trap Left','Boundary Drive','China Corner','Sail Overload']
 const primary=[0,2,4,4,1,1,1,2,2,2,3,1,3,1,4,4,1,2,1,3,4,4,1,0,4,2,4,2,1,4,4,2,0,4,3,1,4,2,2,3]
 const runSide=n=>[2,18,24,26,28,30,33,36].includes(n)?-1:1
-const isRun=(n=play)=>[2,21,24,26,30,33,36].includes(n)
-const isTrick=(n=play)=>n===32||n===33
+const isRun=(n=play)=>[2,21,24,26,30,36].includes(n)
+const isTrick=(n=play)=>n===32||n===33||n===34
 const isFake=(n=play)=>n===3||n===15
 const longBall=n=>[31,29,28,25,1,5,8,9,11,12,15,19,20,23,32,38,39].includes(n)
 // Concepts use conflicting route depths and leverage, rather than simply
@@ -1439,7 +1480,7 @@ const signatureCalls={
  38:[[[5,8],[7,17],[4,22]],[[4,15],[8,24],[7,33]],[[8,36],[12,42],[24,50]],[[4,45],[5,39],[5,35]], [[-2,31],[2,46],[5,50]]],
  39:[[[9,8],[15,24],[22,37]],[[6,15],[11,34],[13,43]],[[7,36],[11,45],[19,49]],[[12,45],[32,46],[48,49]], [[-2,31],[2,40],[4,48]]]
 }
-const callCue={1:'POST VS CORNER',5:'MOVE THE HIGH SAFETY',6:'CORNER / SNAG / FLAT',8:'TRAIL THE WHEEL',9:'CROSS OVER THE LINEBACKERS',16:'PIVOT AWAY FROM TRAFFIC',17:'SLOT READS LEVERAGE',20:'BACK RAIL UP SIDELINE',22:'SLOT READS LEVERAGE',38:'IN BREAKS UNDER CORNER',39:'THREE LEVELS TO RIGHT'}
+const callCue={33:'HANDOFF / THROW AS HB',34:'SHOW PUNT / HIT THE FLAT',1:'POST VS CORNER',5:'MOVE THE HIGH SAFETY',6:'CORNER / SNAG / FLAT',8:'TRAIL THE WHEEL',9:'CROSS OVER THE LINEBACKERS',16:'PIVOT AWAY FROM TRAFFIC',17:'SLOT READS LEVERAGE',20:'BACK RAIL UP SIDELINE',22:'SLOT READS LEVERAGE',38:'IN BREAKS UNDER CORNER',39:'THREE LEVELS TO RIGHT'}
 // The choice receiver reads his matchup at the stem. A nearby defender
 // sitting inside triggers an out-break; outside leverage triggers an in-break.
 const optionReceiver={17:2,22:1}
@@ -1454,8 +1495,8 @@ function routesFor(n,i,wobble=0){
  let y=formations[n>>2][i],sign=y<26?1:-1,slot=i===1||i===2
  if(signatureCalls[n])return signatureCalls[n][i].map(([x,y],j)=>[x+(j===0&&i!==4?wobble*.55:0),y])
  if(n===32)return [[[14,8],[35,19],[69,18]],[[9,12],[24,5]],[[9,39],[24,48]],[[13,45],[40,42],[69,47]],[[-2,23],[4,13],[16,8]]][i]
- if(n===33)return i===4?[[-5,26],[-5,19],[2,13],[20,8]]:[[4,y-2],[15,clamp(y-5,3,50)]]
- if(n===34)return [[[7,8],[18,21]],[[5,20],[16,26]],[[7,32],[17,41]],[[2,45],[-3,40],[8,32]],[[2,26],[8,36]]][i]
+ if(n===33)return [[[8,9],[21,19],[38,23]],[[6,17],[8,6]],[[10,36],[17,22]],[[16,45],[37,47]],[[1,32],[7,42]]][i]
+ if(n===34)return [[[12,6],[29,9]],[[4,20],[8,9]],[[6,33],[13,24]],[[12,47],[17,37]],[[-1,31],[6,43]]][i]
  if(n===35)return [[[12,8],[34,13]],[[5,20],[8,35],[20,48]],[[8,32],[10,12]],[[14,45],[16,48]],[[1,27],[4,15]]][i]
  if(n===36||n===37)return i===4?(n===36?[[-5,25],[-2,23],[2,21],[18,16]]:[[-5,23],[-2,26],[4,35],[22,42]]):[[3,y],[10,clamp(y+runSide(n)*4,3,50)]]
  if(n>=24){
@@ -1615,7 +1656,7 @@ function coverageCut(d,p,goal,speed){
 // checkdown into a deep pass. Ramp up gently rather than using a hard cutoff.
 function deepPassFactor(a){return clamp((a.x-spot-20)/25,0,1)}
 function deepContestRadius(a){return 2.35+.15*deepPassFactor(a)}
-function passCatchRadius(a){return catchRadius+.48*clamp((16-(a.x-spot))/9,0,1)+(playerRating(a.receiver?.n,'skill')-85)*.022+(playerRating(7,'skill')-85)*.023-.20*deepPassFactor(a)}
+function passCatchRadius(a){return catchRadius+.48*clamp((16-(a.x-spot))/9,0,1)+(playerRating(a.receiver?.n,'skill')-85)*.022+(playerRating(qb?.n??7,'skill')-85)*.023-.20*deepPassFactor(a)}
 
 
 // Each pass has one brief, attainable read. Select the widest actual
@@ -1887,6 +1928,7 @@ function alignDefense(){
  scheme=onlineScheme()||scout()
  if(!onlineActive()){
   if(scheme==='BASE'&&tendency===0&&rand()<.82)scheme=book.call
+  if(!['LOAD BOX','TWO HIGH'].includes(scheme)&&tendency<.72&&rand()<(down>=3?.41:.26))scheme='BLITZ'
   zone=rand()<book.zones
   if(scheme==='TWO HIGH')tendency=Math.max(.25,tendency)
  }
@@ -1903,7 +1945,7 @@ function alignDefense(){
    d.y=26+(d.y-26)*spread+shift+(rand()-.5)*.25
    d.x+=rand()*.46-.20
    if(scheme==='LOAD BOX')d.y+=leanSide*tendency*1.45
-   if(scheme==='BLITZ')d.release-=.7
+   if(scheme==='BLITZ')d.release-=.76
    if(scheme==='TWO HIGH')d.release+=.18
    continue
   }
@@ -1960,6 +2002,29 @@ function prepareSnap(){
  let run=isRun()
  film.push({playId:play,flicker:play===32,type:run?'run':'pass',side:run?(runSide(play)):0,slow:!run})
  if(film.length>6)film.shift()
+ // Read prior downs in the same situation. On repeated concepts defenders
+ // protect the previously targeted break and the edge the QB escaped to.
+ if(!onlineActive()){
+  const history=(stats.tape||[]).slice(-16)
+  const similar=history.filter(f=>f.playId===play||f.down===down&&f.shortYardage===(line-spot<=3))
+  const runs=similar.filter(f=>f.type==='run'&&!f.scramble&&f.success&&f.side)
+  const flow=runs.slice(-4).reduce((n,f)=>n+f.side,0)
+  for(const d of defenders){
+   if(Math.abs(flow)>=2&&d.n>=25&&!d.spy)d.fitSide=Math.sign(flow)
+   if(d.rush){
+    const exit=similar.filter(f=>f.scramble&&f.side===Math.sign(d.y-26))
+    if(exit.length>=2)d.contain=Math.sign(d.y-26)
+    if(scheme==='BLITZ'&&Math.abs(d.y-26)>4)d.release=Math.max(1.38,d.release-.17)
+    continue
+   }
+   const routes=similar.filter(f=>f.target!=null&&f.target===d.mark?.n&&Number.isFinite(f.lane)&&Number.isFinite(f.depth))
+   if(routes.length>=2&&!d.spy){
+    const seen=routes.slice(-3)
+    d.pattern={x:spot+seen.reduce((s,f)=>s+f.depth,0)/seen.length,y:seen.reduce((s,f)=>s+f.lane,0)/seen.length}
+    d.react*=.72;d.lockedRoute=true
+   }
+  }
+ }
  if(!run)return
  let side=runSide(play)
  let red=spot>=80
@@ -2018,14 +2083,14 @@ function runBlock(i,rush,guard,dt){
 function notifyPlay(s,duration=.69){highlight=s;flashUntil=stamp+duration}
 function footwork(kind,side){
  if(phase!=='run'||wrap||arm||dive||gear)return
- let combo=maneuver&&kind==='juke'&&maneuver.kind==='juke'&&!maneuver.combo&&maneuver.side!==side&&elapsed-maneuver.start>.19
- if(!combo&&(maneuver||elapsed<moveReady))return
+ let combo=maneuver&&kind==='juke'&&maneuver.kind==='juke'&&maneuver.side!==side
+ if(!combo&&(maneuver||kind!=='juke'&&elapsed<moveReady))return
  const spin=kind==='spin'
  let duration=spin?.42:carrier===rb?.37:.40
  if(!spin&&!returns&&film.length)film.at(-1).cutSide=side
  maneuver={kind,side,duration,start:elapsed,used:false,combo:!!combo};cut=0
  if(combo)notifyPlay("DOUBLE CUT")
- moveReady=elapsed+duration+(spin?.18:carrier===rb?.12:.24)
+ moveReady=spin?elapsed+duration+.18:elapsed
  burst(X(carrier),Y(carrier.x),14)
 }
 function evade(d){
@@ -2091,7 +2156,12 @@ function catchMeter(d,r=air.receiver){
  const pressure=clamp((double?.69:tight?.46:.16)+quality*.20+clamp((1.65-gap)/1.65,0,1)*.12,0,1)
  const hands=leagueGame||onlineActive()?clamp((playerRating(r.n,'skill',U.off)-75)/25,-1,1):0
  const training=gloryWRActive()?clamp(glory.handTraining||0,0,5):0
- return {coverage,duration:(double?.84:.89)-.115*pressure+.055*hands+.016*training,window:clamp((.054-.024*pressure)*physical(r).reach*(1+.28*hands+.075*training)*(double?.93:1.14),.028,double?.037:.086),near:.171-.032*pressure,center:.58+rand()*.27}
+ const depth=clamp((ball.x-spot-6)/44,0,1),heat=heatOf(r.n)
+ const m={coverage,duration:(double?.84:.89)-.115*pressure+.055*hands+.016*training,window:clamp((.054-.024*pressure)*physical(r).reach*(1+.28*hands+.075*training)*(double?.93:1.14),.028,double?.037:.086),near:.171-.032*pressure,center:.58+rand()*.27}
+ m.duration*=1-.11*depth+.04*heat
+ m.window*=(1-.30*depth)*(1+.19*heat)
+ m.near=Math.max(.132,m.near*(1-.14*depth))
+ return m
 }
 function securePick(d){
  air.stolen=true;air.duel=null;d.engaged=false;d.grapple=null;d.screening=false;d.motion=0
@@ -2150,7 +2220,7 @@ function chooseGrab(p){
 }
 function secureCatch(){
  let p=air.receiver
- if(!air.duel&&air.diveStart==null&&(air.trailing||dist(p,ball)<1.8||receiverGap(p)>3.5)&&rand()<.03){endPlay('INCOMPLETE',spot);if(msg==='INCOMPLETE')msg='DROPPED / INCOMPLETE';return}
+ if(!air.duel&&air.diveStart==null&&(air.trailing||dist(p,ball)<1.8||receiverGap(p)>3.5)&&rand()<.03*(1-.74*heatOf(p.n))){air.drop=true;endPlay('INCOMPLETE',spot);if(msg==='INCOMPLETE')msg='DROPPED / INCOMPLETE';return}
  chooseGrab(p)
  if(p.snag)notifyPlay('ONE HANDED!',1.12)
  if(air.diveStart==null&&Math.min(p.y,53.3-p.y,ball.y,53.3-ball.y)<=1.05){
@@ -2212,7 +2282,7 @@ function powerContact(d){
  }
  return false
 }
-function passDuration(len){return (.14+len/(22+playerRating(7,'power',U.off)*.11))*(1-.41*clamp((26-len)/8,0,1))}
+function passDuration(len){return (.14+len/(22+playerRating(qb?.n??7,'power',U.off)*.11))*(1-.41*clamp((26-len)/8,0,1))}
 function shoulderRead(r,point){
  if(r===rb||r.vx<5.6||Math.abs(r.vy)>3.6||point.len<11||Math.abs(r.y-26.65)<7)return false
  const t=point.duration+.17,side=r.y<26.65?-1:1
@@ -2226,7 +2296,7 @@ function throwPlan(){
  const back=shoulderRead(receiver,point)
  return {...point,len,receiver,back,duration,bullet:len<=18}
 }
-function loft(u,len){return (play===31?1.35:1)*(1+(85-playerRating(7,"power"))*.003)*4*u*(1-u)*(.89+.23*u)*Math.min(7.9,1.2+len*.106)*(1-.56*clamp((26-len)/8,0,1))}
+function loft(u,len){return (play===31?1.35:1)*(1+(85-playerRating(qb?.n??7,"power"))*.003)*4*u*(1-u)*(.89+.23*u)*Math.min(7.9,1.2+len*.106)*(1-.56*clamp((26-len)/8,0,1))}
 function diveAttempt(){
  let r=air.receiver,remaining=air.duration-air.t,away=dist(r,air)
  if(remaining>.23||remaining<.075||air.duel||air.back||air.diveStart!=null)return
@@ -2289,7 +2359,7 @@ function challenge(d){
   burst(X(c),Y(c.x),8);shake=3;sound('hit')
   return
  }
- let sack=phase!=='run'&&(phase!=='trick'||carrier===qb),fumble=massive?collisionRoll>=.22&&collisionRoll<.22+(.04+((rain||snow)?.014:0))*(c.hurdled?2:1):rand()<(c.hurdled?2:1)*(sack?.031:dive?.037:.003+((rain||snow)?.003:0))
+ let sack=phase!=='run'&&(phase!=='trick'||carrier===qb),fumble=massive?collisionRoll>=.22&&collisionRoll<.22+(.04+((rain||snow)?.014:0))*(1-.32*heatOf(c.n))*(c.hurdled?2:1):rand()<(1-.32*heatOf(c.n))*(c.hurdled?2:1)*(sack?.031:dive?.037:.003+((rain||snow)?.003:0))
  let side=Math.abs(dy)>.18?Math.sign(dy):d.n%2?1:-1
  // Inelastic wrap. A trailing tackle preserves more of the runner's
  // velocity than a square collision with a heavier defensive lineman.
@@ -2386,7 +2456,7 @@ function runStep(dt,dir){
    // Plant, cut across the field, then recover forward speed.
    // The cut adds a controlled sideways step, without changing W/S behavior.
    let lateral=u<.13?-2.6:(carrier===rb?16.8:12.3)*Math.sin(Math.PI*(u-.13)/.87)
-   vy=maneuver.side*lateral*physical(carrier).cut
+   vy=carrier.vy+(maneuver.side*lateral*physical(carrier).cut-carrier.vy)*Math.min(1,dt*32)
    vx=forward&&!stop?speed*(1-.69*sin(M.PI*u)):0
   }
  }
@@ -2410,10 +2480,16 @@ let trick=null
 function beginTrick(){
  const paths=new Map(),liberty=play===33
  const set=(p,points)=>paths.set(p,[[0,p.x-spot,p.y],...points])
+ if(play===34){
+  set(qb,[[.31,qb.x-spot+.75,26],[.58,qb.x-spot+1.15,27]])
+  trick={paths,stage:0,order:[qb,qb],times:[.58],labels:['SHOW PUNT','FAKE PUNT / THROW'],bites:new Map()}
+  for(const d of defenders)if(!d.rush&&d.n!==26&&rand()<.42)d.react+=.25
+  notifyPlay('FAKE PUNT',.65);return
+ }
  if(liberty){
   set(qb,[[.32,-6.1,26],[.68,-7,25],[.89,-7.2,25]])
-  set(rb,[[.31,-7.25,20.5],[.64,-7.85,23],[.89,-7.2,25]])
-  trick={paths,stage:0,order:[qb,rb],times:[.89],labels:['FAKE THROW','STATUE OF LIBERTY / RUN'],transfer:null,pitch:null}
+  set(rb,[[.31,-6.3,23],[.64,-6.95,24],[.89,-7.2,25]])
+  trick={paths,stage:0,order:[qb,rb],times:[.89],labels:['DRAW THE RUSH','HALFBACK PASS / THROW'],transfer:null,pitch:null}
  }else{
   set(qb,[[.34,-6.15,26],[.72,-8.7,26],[2.16,-8.7,26]])
   set(rb,[[.34,-6.15,26],[1.02,-6.8,20],[1.47,-4.7,15],[2.16,-2.5,13]])
@@ -2448,6 +2524,7 @@ function trickStep(dt){
   let x=spot+a[1]+(b[1]-a[1])*v,y=a[2]+(b[2]-a[2])*v
   p.vx=(x-p.x)/dt;p.vy=(y-p.y)/dt;p.x=x;p.y=y
  }
+ if(play===34)qb.boot=.61*sin(Math.PI*clamp(elapsed/.58,0,1))
  if(play===32&&trick.stage===2&&elapsed>=1.82&&!trick.pitch){
   trick.pitch={x:carrier.x,y:carrier.y,start:1.82,end:2.16}
   ball={x:carrier.x,y:carrier.y,z:0}
@@ -2464,7 +2541,13 @@ function trickStep(dt){
   notifyPlay(trick.labels[trick.stage],.75)
   if(trick.stage===trick.times.length){
    trick.pitch=null;if(play===32)trick.transfer=null
-   phase=play===33?'run':'pass';trick.paths.clear()
+   if(play===33){
+    const original=qb
+    qb=to;original.path=qb.path;receivers[4]=original
+    for(const d of defenders)if(d.mark===qb)d.mark=original
+   }
+   if(play===34){trick.transfer=null;qb.boot=0}
+   phase='pass';trick.paths.clear()
    trick.finished=elapsed
   }
  }
@@ -2525,14 +2608,16 @@ function formation(){
  let p=add(i==5?15:i==4?5:3+rand()*3,y,21+i,true);p.x=Math.min(106,p.x)
  p.base={x:Math.min(106,p.x+5),y};p.react=.19+rand()*.31+(90-D.def)*.006;p.carry=rand()<.59+(D.def-85)*.009;p.mark=receivers[i];defenders.push(p)
  })
+ if(play===34){qb.x=Math.max(-8,spot-12);rb.x=spot-3.4;rb.y=28.5}
+ if(play===33)rb.y=22
  alignDefense();bindGloryPlayer()
 }
-function snap(){if(!onlineBeforeSnap())return;checkpoint();if(!tryTwo&&q<=4&&time<=0)return advance(()=>readyDown(false,25));gameClockRunning=!tryTwo&&q<=4;deadPlayClock=false;bookOpen=false;showAtSnap();beginGlorySnap();prepareSnap();phase=isTrick()?'trick':isRun()?'rush':'pass';if(isTrick())beginTrick();sound('snap')}
-const maxThrow=()=> (play===31?39:34)+playerRating(7,'power',U.off)*.38
+function snap(){if(!onlineBeforeSnap())return;checkpoint();if(!tryTwo&&q<=4&&time<=0)return advance(()=>readyDown(false,25));gameClockRunning=!tryTwo&&q<=4;deadPlayClock=false;bookOpen=false;showAtSnap();beginGlorySnap();prepareSnap();if(stats.frontLabel){notifyPlay(stats.frontLabel,1.35);delete stats.frontLabel}phase=isTrick()?'trick':isRun()?'rush':'pass';if(isTrick())beginTrick();sound('snap')}
+const maxThrow=()=> (play===31?39:34)+playerRating(qb?.n??7,'power',U.off)*.38
 function target(){
  let dx=(aim.v-aim.y)/5.8,dy=(aim.x-aim.u)/7.25,f=Math.min(1,maxThrow()/(Math.hypot(dx,dy)||1))
  // Accuracy controls the fineness of the aim. Preview and release share it.
- let increment=(leagueGame||gloryGame||onlineActive())?.055+(99-playerRating(7,'skill'))*.019:0
+ let increment=(leagueGame||gloryGame||onlineActive())?.055+(99-playerRating(qb?.n??7,'skill'))*.019:0
  let quantize=v=>increment?Math.round(v/increment)*increment:v
  let rawX=qb.x+quantize(dx*f),rawY=qb.y+quantize(dy*f),len=Math.hypot(dx*f,dy*f),duration=passDuration(len),drift=passWind(duration)
  return {x:rawX+drift.dx,y:rawY+drift.dy,rawX,rawY,driftX:drift.dx,driftY:drift.dy,len,duration}
@@ -2547,7 +2632,9 @@ function throwBall(){
 function releasePass(a){
  const len=a.len;aim=null
  const nearest=a.hitAsThrown?1:Math.min(6,...defenders.filter(d=>!d.engaged&&!(d.stun>0)).map(d=>dist(d,qb)))
- const error=clamp((4.4-nearest)/3.3,0,1)*(.95+len*.08)*clamp((115-playerRating(7,'skill'))/30,.55,1.5)
+ a.passer=qb.n
+ const heat=heatOf(qb.n)
+ const error=(.16+len*.007)*Math.max(0,-heat)+(qb.sprint||0)*.13+(qb.n===22?.5:0)+(1-.29*heat)*clamp((4.6-nearest)/3.3,0,1)*(.95+len*.08)*clamp((115-playerRating(qb?.n??7,'skill'))/30,.55,1.5)
  if(error>.05){
   const dx=(rand()*2-1)*error,dy=(rand()*2-1)*error
   a.x+=dx;a.y+=dy;if(a.rawX!=null)a.rawX+=dx;if(a.rawY!=null)a.rawY+=dy
@@ -2612,6 +2699,7 @@ function simulatePlay(dt){
  if(rb.squeeze>0)rb.squeeze-=dt
  if(carrier.caught>0)carrier.caught-=dt
  if(phase=='pass'||phase=='rush'){
+ if(qbRun&&!gloryAIQB()&&(push||dir))qb.sprint=Math.min(4,(qb.sprint||0)+dt*(1+(85-playerRating(qb.n,'stamina'))*.009))
  let stride=dt*(qbRun?runnerTopSpeed():(6-fatigue(qb.n))*physical(qb).pace)/Math.max(1,Math.hypot(dir,push))
  if(phase=='pass'){
  let nx=clamp(qb.x+stride*(gloryAIQB()?0:push),Math.max(-8,spot-14),spot+1)
@@ -2675,7 +2763,18 @@ function simulatePlay(dt){
  rush.x=spot+.9-Math.min(elapsed*.48,1.6)+Math.sin(elapsed*6+i)*.11
  move(block,{x:rush.x-1.58,y:rush.y-leverage},4,dt)
  }
- else if(phase=='run'&&block.x<=carrier.x-5)move(block,{x:carrier.x-2,y:carrier.y+(i-2)*2.4},4.8,dt)
+ else if(phase!=='run'||block.x>carrier.x-5){
+  const target=phase==='flight'?air.receiver:carrier
+  const gap=dist(block,rush)
+  if(gap<1.66&&elapsed>=(block.retry||0)&&!rush.stun&&dist(rush,target)>1.6){
+   block.hold=elapsed+.28;block.retry=elapsed+1.15
+  }
+  if(elapsed<block.hold&&gap<2.15&&!rush.stun){
+   block.engaged=rush.engaged=true;block.grapple=rush;rush.grapple=block
+  }
+  const reach=1.14/Math.max(1,dist(target,rush))
+  move(block,{x:rush.x+(target.x-rush.x)*reach,y:rush.y+(target.y-rush.y)*reach},5.8,dt)
+ }else move(block,{x:carrier.x-2,y:carrier.y+(i-2)*2.4},5.3,dt)
  }
  if(phase==='run')supportBlocks(dt)
  for(let p of defenders){
@@ -2689,7 +2788,7 @@ function simulatePlay(dt){
   p.stun=Math.max(0,p.stun-dt);continue
  }
  let speed=((p.rush?6.6:8.98)+(D.def-85)*.055)*(D.prep?.94:1)
- speed=onlineDefenseSpeed(p,speed)*(p.talent||1)
+ speed=onlineDefenseSpeed(p,speed)*(p.talent||1)*1.018
  if(side&&!H?.prep&&stadiumMatch().away)speed*=stadiumMatch().rival?1.034:1.017
  if(phase==="run"&&front&&elapsed<1.9)speed*=defenseBook(D).fit
  if(p.engaged){
@@ -2710,9 +2809,13 @@ function simulatePlay(dt){
  if(p.rush&&!p.penetrator&&elapsed<1.28)speed*=.52
  if(scheme==='LOAD BOX'&&elapsed<1.65)speed*=1.09+.035*tendency
  if(play==3&&carrier==rb&&p.n==24&&elapsed<1.65+p.react)continue
- if(p.n==25&&front&&elapsed<(scheme==='LOAD BOX'?.6:1.06))continue
+ if(p.n==25&&front&&elapsed<(p.fitSide?.48:scheme==='LOAD BOX'?.6:1.06))continue
  let t=Math.min(.83,dist(p,ball)/14)
  goal={x:ball.x+Math.max(0,ball.vx||0)*t*.83,y:ball.y+ball.vy*t*.49}
+ if(p.fitSide&&front&&carrier.x<spot+1&&elapsed<1.8){
+  const lane=26.5+p.fitSide*(p.n===25?4:8)
+  goal={x:Math.max(spot+(p.n===25?.45:3),goal.x),y:.63*lane+.37*goal.y}
+ }
  if(cut>.14&&dist(p,ball)<4)speed*=p.cutRead===carrier.quickSide?.83:.58
  if(p.spy&&carrier===qb){goal.x=ball.x+Math.max(0,ball.vx)*t;goal.y=clamp(ball.y+ball.vy*t*.70,.5,52.8)}
  if(maneuver?.kind==='spin'&&dist(p,ball)<4.6)goal.y=carrier.y-maneuver.side*2.3
@@ -2731,7 +2834,7 @@ function simulatePlay(dt){
  else if(trickRead(p)){let read=trickRead(p);goal=read.goal;speed*=read.speed}
  else if(tendency&&scheme==='TWO HIGH'&&p.n>=25&&(!p.lockedRoute||elapsed<.48)){goal=shellHelp(p);speed*=1.055}
  else if(tendency&&scheme==='LOAD BOX'&&p.n>=25&&!p.lockedRoute&&elapsed<.76&&phase!=='flight'){goal={x:p.origin.x>spot+8?spot+4:spot+2,y:p.y};speed*=.6}
- else if(scheme==='BLITZ'&&p.n===25&&(phase==='pass'||phase==='flight')){goal=qb;speed*=.68}
+ else if(!onlineActive()&&scheme==='BLITZ'&&!p.spy&&p.n===25&&(phase==='pass'||phase==='trick')){goal=qb;speed*=.83}
  else if(phase==='flight'&&air.back&&p.mark===air.receiver&&p.x>air.receiver.x&&air.duration-air.t>.24){
   goal={x:Math.min(108,air.receiver.x+2.4),y:air.receiver.y};speed*=.93
  }
@@ -2758,6 +2861,11 @@ function simulatePlay(dt){
  }
  if(phase==='pass'){
   goal=readCushionGoal(p,goal)
+  if(p.contain&&dist(qb,p)>3)goal={x:qb.x+.5,y:qb.y+p.contain*2.3}
+  if(p.pattern&&p.mark&&dist(p.mark,p.pattern)<9&&p.mark.x<p.pattern.x+1.5){
+   goal={x:goal.x+clamp(p.pattern.x-goal.x,-.65,1.25),y:goal.y+clamp(p.pattern.y-goal.y,-1.55,1.55)}
+   speed*=1.045
+  }
   // A trailing defender needs a plant step before accelerating out of the break.
   if(!p.rush&&readWindowActive()&&!readWindow.earned){
    let r=readWindow.p
@@ -3021,15 +3129,14 @@ function render(){
  let w=350*k.window
  let lo=p?370+700*k.minPower:720+350*(k.center||0)-w-350*(k.wind?.aim||0)
  let hi=p?370+700*k.maxPower:720+350*(k.center||0)+w-350*(k.wind?.aim||0)
- rect(368,618,704,30,'#87909b');rect(370,620,700,26,'#000')
+ rect(368,618,704,30,'#87909b');rect(370,620,700,26,'#bc3045')
  if(hi>lo){
-  let heat=g.createLinearGradient(lo,0,hi,0)
-  for(let [u,c] of [[0,'#ffdf38'],[.24,'#ff8420'],[.45,'#ff2424'],[.55,'#ff2424'],[.76,'#ff8420'],[1,'#ffdf38']])heat.addColorStop(u,c)
+  const heat='#35d977'
   rect(Math.max(370,lo),620,Math.max(0,Math.min(1070,hi)-Math.max(370,lo)),26,heat)
  }
  let x=720+350*Math.sin(k.t*k.speed);text('▼',x,599,28);rect(x-3,620,6,33,white)
  if(wind.speed)bit(windLabel(),720,575,2,sun)
- bit((gloryGame?'AI KICKER / RED BEST / YELLOW GOOD':'RED BEST / YELLOW GOOD / BLACK MISS')+(p?'':' / '+Math.round(k.power*67+(k.wind?.range||0))+' YD'),720,708,2.5,white)
+ bit(((gloryGame?'AI / ':'')+'GREEN BOTH / '+(k.pat?'95':'80')+'%   RED / MISS')+(p?'':' / '+Math.round(k.power*67+(k.wind?.range||0))+' YD'),720,708,2.5,white)
  g.restore()
  }
  for(let p of fx)rect(p.x,p.y,5,p.party?11:4,p.c)
@@ -3845,7 +3952,7 @@ function kickingView(){
   const [cx,cy]=ground(110,26.65,3),gap=scaleAt(110)*2.25
   const miss=flying&&(kick.power<kick.minPower||kick.power>kick.maxPower)
   const y=790+(cy-(miss?-50:48)-790)*u-180*sin(u*Math.PI)
-  football(cx+(flying?kick.aim/kick.window*gap*u:0),y,86-61*u,-.5+u*.9,u*18)
+  football(cx+(flying?kick.aim/kick.window*gap*(kick.doink?(u<.9?u/.9:1-(u-.9)*3.5):u):0),y,86-61*u,-.5+u*.9,u*18)
   weatherLighting()
  }finally{[cam,lane,zoom]=old}
 }
@@ -4015,6 +4122,14 @@ function sprite(b,armsOnly=false){
  const grab=tackle||dance||block?0:p.netGrab??snagPose(p)
  let held=!dance&&own&&(ball===p||air?.t<0)&&phase!=='rush'&&!exchanging&&!(wrap?.fumble&&wrap.age>.08),skin=p.skin
  const [bodyW,bodyH]=gloryGame&&!p.d&&p.n===glorySlot()?athleteScale(glory.height,glory.weight):[1,1]
+ if(!armsOnly&&!p.d&&!p.preview&&['ready','pass','run','trick','flight','rush','onlineView'].includes(phase)){
+  const heat=p.netHeat??heatOf(p.n)
+  if(heat){
+   const size=clamp(Math.round(3*k),2,4),hot=heat>0
+   const art=heatArt[+hot]
+   for(let i=0;i<7;i++)for(let j=0;j<7;j++)if(art[i][j]!=='0')rect(Math.round(x)+(j-3.5)*size,Math.round(y)+3+i*size,size,size,hot?(art[i][j]==='2'?'#ffea67':'#ff5818'):art[i][j]==='2'?white:'#75ecff')
+  }
+ }
  g.save();g.translate(x,y);g.rotate(angle);g.scale(k*(.755-.13*clamp((p.squeeze||0)/.12,0,1))*bodyW,k*bodyH)
  if(!armsOnly){
  for(let s of [-1,1]){
@@ -4383,7 +4498,7 @@ function diagram(n,x,y,w,h){
  function xy(dx,dy){return [x+dy/53.3*w,y+h-37-(dx<=0?dx/32:dx<=22?dx/32:.6875+Math.min(1,(dx-22)/50)*.3125)*(h-48)]}
  for(let j=0;j<4;j++)stroke(x,y+13+j*30,x+w,y+13+j*30,'#a1afba66',1)
  for(let i=0;i<5;i++){
-  let start=xy(i===4?-4:-1,i===4?31:starts[i])
+  let start=xy(i===4?n===33?-5:-4:-1,i===4?n===33?26:n===34?28.5:31:starts[i])
   let color=primary[n]===i?red:i===4?'#277951':'#194677'
   oval(...start,5,5,color)
   if(isRun(n)&&i!==4)continue
@@ -4403,9 +4518,9 @@ function diagram(n,x,y,w,h){
   }
  }
  for(let i=0;i<5;i++)rect(x+w*.5+(i-2)*17-4,y+h-24,9,9,night)
- oval(...xy(-5,26),6,6,night)
+ oval(...xy(n===34?-12:-5,26),6,6,night)
  if(isTrick(n)){
-  let path=n===32?[[-5,26],[-6.15,26],[-6.8,20],[-6.7,30.8],[-8.7,26]]:[[-5,26],[-7.2,25],[-5,19]]
+  let path=n===34?[[-12,26],[-11,27],[-8,31]]:n===32?[[-5,26],[-6.15,26],[-6.8,20],[-6.7,30.8],[-8.7,26]]:[[-5,26],[-7.2,25],[-5,19]]
   g.save();g.setLineDash([4,3])
   for(let j=1;j<path.length;j++)stroke(...xy(...path[j-1]),...xy(...path[j]),'#a3351c',3.5)
   g.restore()
@@ -4474,6 +4589,7 @@ function playcall(){
  if(!tryTwo)arcadeButton(525,836,392,46,117-spot>kickRange()?'FG / OUT OF RANGE':'F  FIELD GOAL '+(117-spot)+' YD',()=>meter(false),steel,sun,2)
 }
 function liveBar(){
+ streakBar()
  if(returns){
   rect(0,797,1440,103,night)
   bit(returns.kind==='punt'?'PUNT RETURN':'KICK RETURN',186,846,3,sun)
@@ -4511,18 +4627,13 @@ function liveBar(){
   bit('A/D + J JUKE   K SPIN   T TRUCK   SPACE HURDLE   SHIFT ARM',863,867,2.4,sun)
  }else if(phase==='trick'){
   bit(trick.labels[trick.stage],790,831,3,sun)
-  bit(play===33?'WAIT FOR THE HIDDEN HANDOFF':'WAIT FOR THE PITCH BACK TO QB',790,866,2.5,white)
+  bit(play===34?'SHOW PUNT THEN DRAG TO THROW':play===33?'TAKE HANDOFF THEN DRAG TO THROW':'WAIT FOR THE PITCH BACK TO QB',790,866,2.5,white)
  }else if(phase==='pass'||phase==='flight'||phase==='rush'){
   bit(phase==='pass'?(qbRun?'QB RUN / WASD MOVE / SHIFT TO PASS':'DRAG TO THROW / SHIFT RUN / AIM SHORT + OUTSIDE FOR BACK SHOULDER'):phase==='rush'?'HANDOFF':air.back?'BACK SHOULDER  #'+air.receiver.n:air.bullet?'BULLET  #'+air.receiver.n:'TARGET  #'+air.receiver.n,715,849,2.5,white,'center',750)
   bit(Math.round(aim?throwPlan().len:phase==='flight'?air.len:0)+'/'+Math.round(maxThrow())+' YD',1263,849,3,sun)
  }else bit('QB '+stats.complete+'/'+stats.attempts+'    '+stats.passYds+' YDS   '+stats.passTD+' TD   '+stats.picks+' INT',858,849,3,skyBlue)
 }
 function fieldPrint(){
- if(['run','pass'].includes(phase)&&carrier&&Math.abs(stats.form?.[carrier.n]||0)>.65){
-  const value=stats.form[carrier.n]
-  panel(16,103,240,38,night)
-  bit('MOMENTUM '+(value>0?'+':'')+Math.round(value*1.7),136,122,2.3,value>0?green:'#ff8877')
- }
  if(phase==='returnAir'||phase==='ready'&&!bookOpen){
   const v=stadiumMatch()
   if(!H.prep){panel(14,103,423,40,night);bit(whiteout?'WHITEOUT / '+H.park:v.neutral?'NATIONAL FINAL / NEUTRAL':v.rival||H.park,225,123,2.35,sun,'center',400)}
@@ -4733,6 +4844,7 @@ function onField(n){if(onlineActive())return onlineRoster(n);return gloryGame&&n
 function playerRating(n,attr,fallback=85){let v=clamp((onField(n)?.[attr]??fallback)+(stats?.form?.[n]||0)*1.7,35,99);return (gloryHighSchool()?Math.max(45,v-5):v)*(attr==='stamina'?.95:1)}
 function fatigue(n){
  const stamina=playerRating(n,'stamina',82)
+ if(n===qb?.n&&qb?.sprint)return qb.sprint*.63+Math.min(1,Math.max(0,elapsed-4)*.05)
  if(n===22&&carrier===rb&&rb){
   const excess=Math.max(0,(rb.effort||0)-(2.25+(stamina-80)*.031))
   return Math.min(1.95,excess*(.38+(100-stamina)*.007))
@@ -4744,8 +4856,8 @@ function logLeaguePlay(label,x){
  if(!leagueGame)return
  let gain=Math.floor(Math.min(100,x))-spot
  function add(n,y,td,int){let s=box[n]??=emptyStats();s.yards+=y;s.td+=Number(td);s.int+=Number(int)}
- if(phase==='run'){add(carrier.n,gain,x>=100,false);if(air?.released&&carrier!==qb)add(7,gain,x>=100,false)}
- if(['INTERCEPTION','PICKED OFF'].includes(label))add(7,0,false,true)
+ if(phase==='run'){add(carrier.n,gain,x>=100,false);if(air?.released&&carrier!==qb)add(air.passer??7,gain,x>=100,false)}
+ if(['INTERCEPTION','PICKED OFF'].includes(label))add(air?.passer??7,0,false,true)
 }
 const winAward=g=>g.bracket?g.type===roundsCF[3]?40000:20000:['Conference Final','Heritage Bowl'].includes(g.type)?20000:10000
 const dollars=n=>'$'+n.toLocaleString('en-US')
@@ -4822,7 +4934,8 @@ function pitchGain(r){
  return clamp(16+fit-r.stars*2,7,26)
 }
 const retentionCost=p=>1000+Math.max(0,Math.ceil((p.ov-68)/4))*500+(p.season.games>4?750:0)
-const transferCost=p=>2500+Math.ceil((p.ov-69)/5)*1750+(3-p.year)*1000+(p.career.games>=14?750:0)
+let transferOffer=null
+const transferCost=p=>([0,0,0,14000,28000,52000][p.stars]||0)+2500+Math.ceil((p.ov-69)/5)*1750+(3-p.year)*1000+(p.career.games>=14?750:0)
 function signPlayer(d,p){
  const role=projection(p)
  d.players.push(p)
@@ -4859,7 +4972,17 @@ function signDay(){
  d.portal=positions.flatMap(pos=>[1,2].map(()=>{let p=student(pos,integer(1,3),integer(70,94));p.career={yards:positions.indexOf(pos)>=6?0:integer(120,650)*p.year,td:positions.indexOf(pos)>=6?0:integer(1,7)*p.year,int:pos==='QB'?integer(2,9)*p.year:0,games:integer(3,9)*p.year};p.school=pick(teams.filter((_,i)=>i!==d.team)).name;return p}))
  saveLeague()
 }
-function transfer(p){if(dyn.stage!=='Portal'||!dyn.portal.includes(p)||lineup(p.pos).length>=2||!spendFunds(transferCost(p)))return
+function cheapestSlot(p){return lineup(p.pos).sort((a,b)=>a.ov-b.ov)[0]}
+function transfer(p,cut=null){
+ if(dyn.stage!=='Portal'||!dyn.portal.includes(p)||dyn.funds<transferCost(p))return
+ const full=lineup(p.pos).length>=2
+ if(full&&(!cut||cut!==cheapestSlot(p))){transferOffer=p;return}
+ if(!spendFunds(transferCost(p)))return
+ if(full){
+  dyn.players=dyn.players.filter(v=>v!==cut)
+  dyn.news.unshift(cut.name+' released at '+p.pos)
+ }
+ transferOffer=null
  const role=signPlayer(dyn,p);dyn.news.unshift(p.name+" joined from "+p.school+" · "+role);assignJerseys(dyn);dyn.portal=dyn.portal.filter(v=>v!==p);saveLeague()}
 // Resume from the latest dead ball, including the down, clocks and provisional stats.
 function checkpoint(){
@@ -5110,7 +5233,7 @@ function logGloryPlay(result,x){
  let p=gloryPlayer(),s=gloryBox,gain=Math.floor(Math.min(100,x))-spot,td=x>=100,pass=!!air?.released,complete=phase==='run'&&pass&&carrier!==qb
  let involved=false,value=0
  if(glory.pos==='QB'){
-  if(pass){s.att++;involved=true;if(complete){s.cmp++;s.pass+=gain;s.passTD+=+td;value+=gain*.06+td*2}else value-=.25;if(result==='INTERCEPTION'){s.int++;value-=4}}
+  if(pass&&air.passer!==22){s.att++;involved=true;if(complete){s.cmp++;s.pass+=gain;s.passTD+=+td;value+=gain*.06+td*2}else value-=.25;if(result==='INTERCEPTION'){s.int++;value-=4}}
   if(!pass&&carrier===p&&phase==='run'){s.carries++;s.rush+=gain;s.rushTD+=+td;involved=true;value+=gain*.12+td*2}
   if(carrier===p&&result==='SACK'){involved=true;value-=1}
  }else if(carrier===p&&phase==='run'){
@@ -5374,8 +5497,29 @@ function titlePlay(ctx,act,u){
 }
 
 // Increase once per Saturday Blitz prompt, never on page load.
-const blitzRevision=99
+const blitzRevision=100
 const blitzVersion='v'+(blitzRevision/100).toFixed(2)
+function weeklyWire(d){
+ const k=d.week-1,game=d.games[k]
+ if(!game?.score){
+  const opponent=teams[d.games[d.week]?.opp]
+  return opponent?'SEASON OPENER / '+teams[d.team].name+' FACES '+opponent.name:'NEW SEASON / OPENING WEEK'
+ }
+ if(k<8&&d.rounds?.[k]){
+  const rows=nationalTable(d)
+  let top=0,story=''
+  for(const [a,b] of d.rounds[k]){
+   const x=rows[a]?.scores?.[k],y=rows[b]?.scores?.[k]
+   if(!Number.isFinite(x)||!Number.isFinite(y)||x===y)continue
+   const [w,l]=x>y?[teams[a],teams[b]]:[teams[b],teams[a]]
+   const gap=l.off+l.def-w.off-w.def
+   if(gap>top){top=gap;story='W'+(k+1)+' UPSET / '+w.name+' STUNS '+l.name+' '+Math.max(x,y)+'-'+Math.min(x,y)}
+  }
+  if(story)return story
+ }
+ const [x,y]=game.score
+ return (k>=8?game.type:'WEEK '+(k+1))+' / '+teams[d.team].name+(x>y?' BEATS ':' FALLS TO ')+teams[game.opp].name+' '+x+'-'+y
+}
 function paintArcade(canvas,opening,d,career=false){
  if(canvas.width!==2112){canvas.width=2112;canvas.height=1152}
  canvas.getContext('2d').setTransform(3,0,0,3,0,0)
@@ -5681,6 +5825,11 @@ function paintArcade(canvas,opening,d,career=false){
  label((d.expanded?'#'+(rankings(d).findIndex(v=>v.i===d.team)+1)+' ':'')+title,469,20,2.6,highlight,390)
  label((career?'ROAD TO GLORY':'TEAM HUB')+' / YEAR '+(career?d.year+1:d.year)+' / RECORD '+d.w+'-'+d.l,251,43,1.65,edge,459)
  box(498,33,189,24,'#193b58',sun,1);label('POLL / CFP / HEISMAN >',592,45,1.45,sun,175)
+ function wire(){
+  rect(22,321,663,13,'#08142b');rect(22,321,84,13,'#ae223b')
+  label('NEWS',64,328,1.25,paper,75)
+  label(weeklyWire(d),392,328,1.26,sun,556)
+ }
  function panel(x,y,w,h,name){
   box(x,y,w,h,bg,edge)
   let len=Math.min(w-16,name.length*12+10)
@@ -5714,7 +5863,7 @@ function paintArcade(canvas,opening,d,career=false){
   label(gloryRole(trust),608,241,2,paper,138)
   rect(541,253,134,13,ink);rect(543,255,130*trust/100,9,'#73f48a')
   label(Math.round(trust)+' / 100',608,288,2,highlight)
-  for(let [x,w,name] of [[22,178,'Settings'],[217,300,'Player details'],[531,154,'Exit']]){
+  wire();for(let [x,w,name] of [[22,178,'Settings'],[217,300,'Player details'],[531,154,'Exit']]){
    box(x,335,w,43,bg,edge);label(name,x+w/2,357,2)
   }
   for(let y=0;y<384;y+=2)rect(0,y,704,1,'#00000008')
@@ -5753,7 +5902,7 @@ function paintArcade(canvas,opening,d,career=false){
  label(dollars(d.funds),608,246,2,'#73f48a',133)
  label('Roster '+d.players.length+'/22',608,273,2,paper,135)
  label(g?'Win +$'+(winAward(g)/1000+(d.week<8&&derby(d.team,g.opp)?5:0))+'K':'Offseason',608,298,2,highlight,131)
- for(let [x,w,name] of [[22,178,'Settings'],[217,300,'Recruiting'],[531,154,'Exit']]){
+ wire();for(let [x,w,name] of [[22,178,'Settings'],[217,300,'Recruiting'],[531,154,'Exit']]){
   box(x,335,w,43,bg,edge);label(name,x+w/2-(name==='Settings'?10:0),357,2)
  }
  sprite(164,345,2,'....ww..../.wwwwwwww./.wwwwwwww./.www..www./www....www/www....www/.www..www./.wwwwwwww./.wwwwwwww./....ww....')
@@ -5798,7 +5947,7 @@ function onlineTeam(){
 function onlineTeamInfo(seat){let p=online.room?.players[seat];return p?{...teams[p.team],uniform:p.uniform||0,off:p.off,def:p.def}:null}
 function onlineRoster(n){return online.room?.players[online.room.active]?.roster?.find(p=>p.n===n)}
 function onlineActive(){return online.active&&online.owner}
-function onlineRoomLink(){if(location.protocol==='file:')return online.room.code;let u=new URL(location.href);u.search='';u.hash='';u.searchParams.set('room',online.room.code);return u.href}
+function onlineRoomLink(){if(tournament)return location.protocol==='file:'?tournament.data.code:location.href.split(/[?#]/)[0]+'?room='+tournament.data.code;if(location.protocol==='file:')return online.room.code;let u=new URL(location.href);u.search='';u.hash='';u.searchParams.set('room',online.room.code);return u.href}
 function onlineQuery(){try{return new URL(location.href).searchParams.get('room')?.trim().toUpperCase()||''}catch{return ''}}
 // Paste the Firebase web configuration here, or use Cloud Setup in the Online menu.
 const BLITZ_FIREBASE_CONFIG = {
@@ -5837,13 +5986,183 @@ async function cloudConnect(){
  await user.getIdToken();
  return {...connection,uid:user.uid};
 }
+// A tournament has a directory, seven registration slots and up to seven
+// independent matches. Bracket spectators listen only to the result child.
+let tournament=null
+const cupKey=(code,i)=>'T'+(i+1)+code
+const gameKey=(code,i)=>'M'+(i+2)+code
+function cupRounds(entries,results){
+ let seeds=entries.map((_,i)=>i),index=0,rounds=[]
+ while(seeds.length>1){
+  const stage=[],next=[]
+  for(let j=0;j<seeds.length;j+=2){
+   const pair=seeds.slice(j,j+2),result=results[index]
+   const winner=pair.every(Number.isInteger)&&pair.includes(result?.winner)?result.winner:null
+   stage.push({index,pair,winner,result});next.push(winner);index++
+  }
+  rounds.push(stage);seeds=next
+ }
+ return rounds
+}
+function cupMatch(b,r,uid){
+ const {pair,entries,index}=b.match
+ const me=pair.find(i=>entries[i].uid===uid)
+ if(me==null)fail('This matchup belongs to another team.')
+ if(!r){
+  const out=cloudAct({action:'create',code:b.code,team:entries[me].team},null,uid)
+  out.raw.match={index,seeds:[me,pair.find(i=>i!==me)]}
+  out.room=view(out.raw);return out
+ }
+ if(!r.match||r.match.index!==index||!pair.includes(r.match.seeds[0]))fail('Match code unavailable.')
+ if(r.tokens.includes(uid))return {raw:r,room:view(r),seat:r.tokens.indexOf(uid),token:uid}
+ if(r.match.seeds[1]!==me)fail('This seat has been claimed.')
+ return cloudAct({action:'join',cupEntry:true,team:entries[me].team},r,uid)
+}
+function cupResult(r){
+ if(!r.match)return null
+ const [a,b]=r.match.seeds
+ if(r.status==='closed')return {winner:r.forfeit===0?b:a,walkover:true}
+ if(r.status!=='finished')return null
+ const [x,y]=r.state.score
+ return {winner:x>y?a:b,score:a<b?[x,y]:[y,x]}
+}
+function cupOff(){
+ if(tournament)for(const fn of tournament.stop)fn()
+ tournament=null
+}
+async function cupTask(fn){
+ if(online.busy)return
+ online.busy=true;online.error='';onlineRefresh()
+ try{await fn(await cloudConnect())}
+ catch(e){online.error=e.message||String(e)}
+ finally{online.busy=false;onlineRefresh()}
+}
+const cupRef=(c,id)=>c.db.ref(c.instance,'rooms/'+id)
+async function createCup(c){
+ const roster=onlineTeam()
+ if(!roster)fail('Select a college first.')
+ const code=cloudCode(),host=c.uid,root=cupRef(c,'SB'+code)
+ const data={kind:'cup',code,host,home:{uid:host,team:roster},stage:'opening'}
+ const row={host,guest:'',payload:JSON.stringify(data)}
+ const tx=await c.db.runTransaction(root,v=>v?undefined:row,{applyLocally:false})
+ if(!tx.committed)fail('Code taken. Create again.')
+ const batch={}
+ for(let i=1;i<8;i++)batch['rooms/'+cupKey(code,i)]={host,guest:'',payload:'null'}
+ data.stage='lobby';batch['rooms/SB'+code]={...row,payload:JSON.stringify(data)}
+ await c.db.update(c.db.ref(c.instance),batch)
+ watchCup(c,data,0)
+}
+async function joinCup(c,data){
+ const {uid,db}=c
+ if(data.stage==='opening')fail('Host is opening the lobby. Retry in a moment.')
+ if(data.stage==='closed')fail('Tournament closed.')
+ if(data.stage==='started'){
+  const seed=data.entries.findIndex(v=>v.uid===uid)
+  if(seed<0)fail('Bracket already locked.')
+  return watchCup(c,data,seed)
+ }
+ if(data.host===uid)return watchCup(c,data,0)
+ const roster=onlineTeam()
+ if(!roster)fail('Select a college first.')
+ const refs=Array.from({length:7},(_,i)=>cupRef(c,cupKey(data.code,i+1)))
+ const slots=await Promise.all(refs.map(ref=>db.get(ref).then(s=>s.val())))
+ const existing=slots.findIndex(v=>v?.guest===uid)
+ if(existing>=0)return watchCup(c,data,existing+1)
+ for(const [i,ref] of refs.entries()){
+  if(!slots[i]||slots[i].guest)continue
+  const tx=await db.runTransaction(ref,v=>!v?null:v.guest||v.locked?undefined:{...v,guest:uid,payload:JSON.stringify({uid,team:roster})},{applyLocally:false})
+  if(tx.committed&&tx.snapshot.val()?.guest===uid)return watchCup(c,data,i+1)
+ }
+ fail('Tournament full or locked.')
+}
+function watchCup(c,data,slot){
+ cupOff()
+ const t=tournament={c,data,slot,slots:[data.home],stop:[],results:[],watching:false}
+ const listen=(id,fn)=>t.stop.push(c.db.onValue(cupRef(c,id),snap=>{
+  if(tournament!==t)return
+  fn(snap.val())
+  if(!online.room)onlineRefresh()
+ },e=>{online.error=e.message;onlineRefresh()}))
+ if(data.stage==='lobby')for(let i=1;i<8;i++)listen(cupKey(data.code,i),v=>t.slots[i]=cloudDecode(v))
+ listen('SB'+data.code,v=>{
+  t.data=cloudDecode(v)
+  if(t.data.stage==='started'&&!t.watching){
+   t.watching=true
+   for(let i=0;i<t.data.entries.length-1;i++)listen(gameKey(data.code,i)+'/result',v=>t.results[i]=v)
+  }
+ })
+}
+async function startCup(c){
+ const t=tournament,{data}=t
+ if(c.uid!==data.host||data.stage!=='lobby')return
+ const refs=Array.from({length:7},(_,i)=>cupRef(c,cupKey(data.code,i+1)))
+ // Lock each slot before counting, so a simultaneous join cannot change seeds.
+ const batch={}
+ for(const [i,ref] of refs.entries())batch['rooms/'+cupKey(data.code,i+1)+'/locked']=true
+ await c.db.update(c.db.ref(c.instance),batch)
+ try{
+  const entries=[data.home,...(await Promise.all(refs.map(async ref=>cloudDecode((await c.db.get(ref)).val())))).filter(Boolean)]
+  if(![4,8].includes(entries.length)||new Set(entries.map(v=>v.uid)).size!==entries.length)fail('Start with exactly 4 or 8 different players.')
+  await c.db.update(cupRef(c,'SB'+data.code),{payload:JSON.stringify({...data,stage:'started',entries})})
+ }catch(e){
+  for(const k of Object.keys(batch))batch[k]=false
+  await c.db.update(c.db.ref(c.instance),batch);throw e
+ }
+}
+async function exitCup(c){
+ const {data,slot}=tournament
+ if(data.stage==='lobby'){
+  if(!slot)await c.db.update(cupRef(c,'SB'+data.code),{payload:JSON.stringify({...data,stage:'closed'})})
+  else await c.db.runTransaction(cupRef(c,cupKey(data.code,slot)),v=>v?.guest===c.uid&&!v.locked?{...v,guest:'',payload:'null'}:undefined)
+ }
+ cupOff()
+}
+async function playCup(c,m){
+ const {data}=tournament
+ const out=await roomRequest('cupEnter',{code:gameKey(data.code,m.index),match:{...m,entries:data.entries}})
+ enterOnline(out)
+}
+function cupScreen(){
+ const t=tournament,{data,c}=t,active=data.stage==='started',entries=active?data.entries:t.slots.filter(Boolean)
+ const me=entries.findIndex(v=>v.uid===c.uid)
+ const title=i=>i==null?'TBD':'#'+(i+1)+' '+teams[entries[i].team.team].name+(i===me?' / YOU':'')
+ let h='<div class="glory"><header><div><small>SATURDAY BLITZ / SINGLE ELIMINATION</small><h2>Gridiron Cup · '+htmlSafe(data.code)+'</h2></div>'+action(data.stage==='lobby'&&!t.slot?'Close lobby':'Exit bracket',()=>cupTask(exitCup),online.busy)+'</header>'
+ if(data.stage==='closed')return h+'<section>Host closed this tournament.</section></div>'
+ h+='<section><h3>'+entries.length+' / 8 teams</h3>'+action('Copy room link',async()=>{try{await navigator.clipboard.writeText(location.protocol==='file:'?data.code:location.href.split(/[?#]/)[0]+'?room='+data.code);online.error='Link copied'}catch{online.error='Share code '+data.code}onlineRefresh()})+'<p>Join or return with this code in Online Mode. Use the same browser.</p></section>'
+ if(!active){
+  h+='<div class="grid two">'+entries.map((v,i)=>'<section class="onlineTeam"><img alt="" src="'+helmets[v.team.team].src+'"><div><h3>'+title(i)+'</h3><small>'+(i?'CHALLENGER':'HOST')+' / OFF '+Number(v.team.off)+' · DEF '+Number(v.team.def)+'</small></div></section>').join('')+'</div><section><p>Host starts at four or eight players. Seeds follow join order.</p>'
+  if(t.slot===0)h+=action('Start tournament',()=>cupTask(startCup),online.busy||![4,8].includes(entries.length),'prime')
+  h+='</section>'
+ }else{
+  const rounds=cupRounds(entries,t.results),champ=rounds.at(-1)[0].winner
+  if(champ!=null)h+='<section><h2>★ Champion · '+title(champ)+'</h2></section>'
+  for(const stage of rounds){
+   h+='<h3>'+({4:'Quarterfinals',2:'Semifinals',1:'Championship'}[stage.length])+'</h3><div class="grid two">'
+   for(const m of stage){
+    h+='<section><small>GAME '+(m.index+1)+'</small>'
+    m.pair.forEach((v,i)=>h+='<div class="row"><b style="color:'+(v!=null&&v===m.winner?'#ffdb66':'#fff')+'">'+title(v)+'</b><b>'+(m.result?.score?.[i]??'')+'</b></div>')
+    if(m.winner!=null)h+='<p>'+(m.result.walkover?'Forfeit · ':'')+title(m.winner)+' wins</p>'
+    else if(m.pair.includes(me)&&m.pair.every(Number.isInteger))h+=action('Enter matchup',()=>cupTask(c=>playCup(c,m)),online.busy,'prime')
+    else h+='<small>Awaiting result</small>'
+    h+='</section>'
+   }
+   h+='</div>'
+  }
+ }
+ return h+(online.error?'<p role="status">'+htmlSafe(online.error)+'</p>':'')+'</div>'
+}
+
 function cloudCode(){const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';return Array.from(crypto.getRandomValues(new Uint8Array(4)),x=>alphabet[x%alphabet.length]).join('')}
 function cloudDecode(v){return v?JSON.parse(v.payload):null}
-function cloudEncode(r){return {host:r.tokens[0],guest:r.tokens[1]||'',payload:JSON.stringify(r)}}
+function cloudEncode(r){return {...(r.match?{result:cupResult(r)}:{}),host:r.tokens[0],guest:r.tokens[1]||'',payload:JSON.stringify(r)}}
 function fail(s){throw Error(s)}
 function team(t){if(!t||t.dynasty!==true||!Number.isInteger(t.team)||t.team<0||t.team>=teams.length||!Array.isArray(t.roster)||t.roster.length>30)fail('Valid Dynasty team required');return t}
 function view(r){const {tokens,touched,...publicRoom}=r;return publicRoom}
-function cloudAct(b,current,uid){let r,seat,token; if(b.action==='create'){const t=team(b.team);r={code:b.code,players:[t,null],tokens:[uid,null],ready:[false,false],status:'lobby',active:0,epoch:0,frame:null,call:null,state:null,touched:Date.now()};seat=0;token=r.tokens[0]}else{r=current;if(!r)fail('Room data unavailable during update; retry.');if(b.action==='join'){if(r.status!=='lobby'||r.players[1]||r.tokens[0]===uid)fail('Room is full or already started');r.players[1]=team(b.team);seat=1;token=r.tokens[1]=uid}else{seat=r.tokens.indexOf(b.token);if(seat<0||!b.token)fail('Invalid room token');switch(b.action){case 'poll':break;case 'leave':if(r.status==='lobby'&&seat===1){r.players[1]=null;r.tokens[1]=null;r.ready=[false,false]}else r.status='closed';break;case 'ready':if(r.status!=='lobby')fail('Game already started');r.ready[seat]=!!b.ready;if(r.players.every(Boolean)&&r.ready.every(Boolean)){r.status='playing';const winner=b.coin===1?1:0,begins=b.now||Date.now();r.toss={winner,face:winner===0?'HEADS':'TAILS',begins,night:!!b.nightGame,ends:begins+ONLINE_INTRO_MS+(b.nightGame?3600:0)};r.active=winner;r.epoch=1;}break;case 'frame':case 'transfer':case 'call':if(r.toss&&b.now&&b.now<r.toss.ends)fail('Coin toss in progress');if(r.status!=='playing'||b.epoch!==r.epoch)fail('Stale game turn');if(b.action==='frame'){if(seat!==r.active||!b.frame||!Number.isInteger(b.frame.downId))fail('Invalid frame');if(r.frame&&b.frame.downId<r.frame.downId)fail('Stale down');if(r.frame?.downId!==b.frame.downId)r.call=null;r.frame=b.frame}else if(b.action==='transfer'){if(seat!==r.active||!b.state||![0,1].includes(b.state.next))fail('Invalid possession');r.state=b.state;r.active=b.state.next;r.epoch++;r.frame=null;r.call=null;if(b.state.final)r.status='finished'}else{if(seat===r.active||r.frame?.phase!=='ready'||b.downId!==r.frame.downId||r.call||(b.now&&b.now-r.frame.readyAt>=ONLINE_CALL_MS))fail('Call unavailable');if(!coverageCalls.includes(b.coverage)||!frontCalls.includes(b.focus))fail('Invalid defensive call');r.call={epoch:r.epoch,downId:b.downId,coverage:b.coverage,focus:b.focus}}break;default:fail('Unknown action')}}}r.touched=Date.now();r.seen=r.seen||[0,0];r.seen[seat]=Date.now();return {room:view(r),seat,token,raw:r}}
+function cloudAct(b,current,uid){
+ if(b.action==='cupEnter')return cupMatch(b,current,uid)
+ if(current?.kind==='cup')fail('Use the tournament lobby.')
+ if(current?.match&&b.action==='join'&&!b.cupEntry)fail('Enter from the bracket.')
+ let r,seat,token; if(b.action==='create'){const t=team(b.team);r={code:b.code,players:[t,null],tokens:[uid,null],ready:[false,false],status:'lobby',active:0,epoch:0,frame:null,call:null,state:null,touched:Date.now()};seat=0;token=r.tokens[0]}else{r=current;if(!r)fail('Room data unavailable during update; retry.');if(b.action==='join'){if(r.status!=='lobby'||r.players[1]||r.tokens[0]===uid)fail('Room is full or already started');r.players[1]=team(b.team);seat=1;token=r.tokens[1]=uid}else{seat=r.tokens.indexOf(b.token);if(seat<0||!b.token)fail('Invalid room token');switch(b.action){case 'poll':break;case 'leave':if(r.match){if(!['finished','closed'].includes(r.status)){r.forfeit=seat;r.status='closed'}break}if(r.status==='lobby'&&seat===1){r.players[1]=null;r.tokens[1]=null;r.ready=[false,false]}else r.status='closed';break;case 'ready':if(r.status!=='lobby')fail('Game already started');r.ready[seat]=!!b.ready;if(r.players.every(Boolean)&&r.ready.every(Boolean)){r.status='playing';const winner=b.coin===1?1:0,begins=b.now||Date.now();r.toss={winner,face:winner===0?'HEADS':'TAILS',begins,night:!!b.nightGame,ends:begins+ONLINE_INTRO_MS+(b.nightGame?3600:0)};r.active=winner;r.epoch=1;}break;case 'frame':case 'transfer':case 'call':if(r.toss&&b.now&&b.now<r.toss.ends)fail('Coin toss in progress');if(r.status!=='playing'||b.epoch!==r.epoch)fail('Stale game turn');if(b.action==='frame'){if(seat!==r.active||!b.frame||!Number.isInteger(b.frame.downId))fail('Invalid frame');if(r.frame&&b.frame.downId<r.frame.downId)fail('Stale down');if(r.frame?.downId!==b.frame.downId)r.call=null;r.frame=b.frame}else if(b.action==='transfer'){if(seat!==r.active||!b.state||![0,1].includes(b.state.next))fail('Invalid possession');r.state=b.state;r.active=b.state.next;r.epoch++;r.frame=null;r.call=null;if(b.state.final)r.status='finished'}else{if(seat===r.active||r.frame?.phase!=='ready'||b.downId!==r.frame.downId||r.call||(b.now&&b.now-r.frame.readyAt>=ONLINE_CALL_MS))fail('Call unavailable');if(!coverageCalls.includes(b.coverage)||!frontCalls.includes(b.focus))fail('Invalid defensive call');r.call={epoch:r.epoch,downId:b.downId,coverage:b.coverage,focus:b.focus}}break;default:fail('Unknown action')}}}r.touched=Date.now();r.seen=r.seen||[0,0];r.seen[seat]=Date.now();return {room:view(r),seat,token,raw:r}}
 
 async function roomRequest(action,extra={},retry=0){
  const {db,instance,uid}=await cloudConnect();
@@ -5858,6 +6177,11 @@ async function roomRequest(action,extra={},retry=0){
  if(cloudRef!==b.code||action==='create'||action==='join'){
   const snap=await db.get(ref);
   if(action==='join'&&!snap.exists())throw Error('Room not found');
+  if(action==='join'){
+   const r=cloudDecode(snap.val())
+   if(r?.kind==='cup'){await joinCup({db,instance,uid},r);return null}
+   if(r?.match||!Array.isArray(r?.players))fail('Join using the tournament code.')
+  }
   if(action==='create'&&snap.exists()){if(retry<4)return roomRequest(action,extra,retry+1);throw Error('Room code collision; try again.')}
  }
  // A transaction may initially receive null even after get(). Returning null
@@ -5865,7 +6189,7 @@ async function roomRequest(action,extra={},retry=0){
 
  let result,problem;
  const tx=await db.runTransaction(ref,value=>{
-  try{if(value===null&&action!=='create'){problem=null;return null}const current=cloudDecode(value);if(action==='create'&&current)throw Error('Room code collision; try again.');
+  try{if(value===null&&action!=='create'&&action!=='cupEnter'){problem=null;return null}const current=cloudDecode(value);if(action==='create'&&current)throw Error('Room code collision; try again.');
    result=cloudAct(b,current,uid);problem=null;return cloudEncode(result.raw);
   }catch(e){problem=e;return undefined}
  },{applyLocally:false});
@@ -5883,22 +6207,34 @@ async function onlineConnect(create){
  if(online.busy)return
  let code=desk.querySelector('#roomCode')?.value?.trim().toUpperCase()||''
  online.busy=true;online.error='Connecting...';onlineRefresh()
- try{let out=await roomRequest(create?'create':'join',{code,team:{...onlineTeam(),whiteout:create&&rand()<.20}});online.token=out.token;online.seat=out.seat;online.room=out.room;online.previousFrame=null;online.viewX=null;online.viewY=null;online.error='';online.epoch=-1;online.pollKey=''
+ try{let out=await roomRequest(create?'create':'join',{code,team:{...onlineTeam(),whiteout:create&&rand()<.20}});if(out)enterOnline(out)
+ }catch(e){online.error=[e.code,e.message||String(e)].filter(Boolean).join(': ')}finally{online.busy=false;onlineRefresh()}
+}
+function enterOnline(out){
+ online.token=out.token;online.seat=out.seat;online.room=out.room;online.previousFrame=null;online.viewX=null;online.viewY=null;online.error='';online.epoch=-1;online.pollKey=''
   try{sessionStorage.setItem('saturday.room',JSON.stringify({code:out.room.code,token:out.token,seat:out.seat}))}catch{}
   clearInterval(online.timer);online.timer=setInterval(onlineTick,200)
- }catch(e){online.error=[e.code,e.message||String(e)].filter(Boolean).join(': ')}finally{online.busy=false;onlineRefresh()}
+
+ if(out.room.status!=='lobby')receiveRoom(out.room)
 }
 function onlineReadyToggle(){if(!online.room||online.pendingReady!==null)return;online.pendingReady=!online.room.ready[online.seat];onlineTick()}
 async function onlineCopy(){let link=onlineRoomLink();try{await navigator.clipboard.writeText(link);online.error='Room link copied.'}catch{online.error='Copy the room link below.'}onlineRefresh()}
 function onlineLeave(){
  closeMatchSettings()
  const code=online.room?.code,token=online.token
- if(code&&token)roomRequest('leave').catch(()=>{})
+ if(code&&token&&tournament&&!['finished','closed'].includes(online.room.status)){
+  if(online.quitting)return
+  online.quitting=true
+  return roomRequest('leave').then(out=>{online.quitting=false;online.room=out.room;onlineLeave()}).catch(e=>{online.quitting=false;online.error=e.message;onlineRefresh()})
+ }
+ if(code&&token&&!tournament)roomRequest('leave').catch(()=>{})
+ if(tournament){cloudWatch?.();cloudWatch=null;cloudRef=null;cloudCache=null}
  clearInterval(online.timer);Object.assign(online,{room:null,seat:null,token:null,active:false,owner:false,epoch:-1,transfer:null,locked:null,pendingCall:null,pendingReady:null,error:'',busy:false});keys={};aim=null
  try{sessionStorage.removeItem('saturday.room')}catch{}
- deskOpen('Main')
+ deskOpen(tournament?'Online':'Main')
 }
 function onlineScreen(){
+ if(tournament&&!online.room)return cupScreen()
  let room=online.room,team=onlineTeam(),t=team&&teams[team.team]
  let h='<div class="glory"><header><div><small>SATURDAY BLITZ / HEAD TO HEAD</small><h2>Online Mode</h2></div>'+action('Main menu',onlineLeave)+'</header>'
  if(!room){
@@ -5907,8 +6243,9 @@ function onlineScreen(){
   if(team)h+='<div class="onlineTeam"><img src="'+helmets[team.team].src+'" alt=""><div><h3>'+t.name+' '+t.mascot+'</h3><p>'+(dyn?.team===team.team?'Saved Dynasty starters':'Online-only college roster')+' / OFF '+team.off+' / DEF '+team.def+'</p></div></div>'
   if(team)h+='<h3>Match uniform</h3><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">'+kitNames.map((n,i)=>action('<canvas data-kit="'+i+'" width="144" height="138" style="display:block;width:100%;max-width:138px;margin:auto;image-rendering:pixelated"></canvas>'+n,()=>onlineKit=i,online.busy,i===onlineKit?'prime':'')).join('')+'</div>'
   h+='</section><div class="grid two"><section><h3>Create a room</h3><p>Host a game and send your friend the four-character room code.</p>'+action('Create Room',()=>onlineConnect(true),online.busy,'prime')+'</section><section><h3>Join a room</h3><label>Room code<input id="roomCode" maxlength="6" autocomplete="off" placeholder="H7K2" value="'+htmlSafe(onlineQuery())+'"></label>'+action('Join Room',()=>onlineConnect(false),online.busy,'prime')+'</section></div>'
+  h+='<section><small>GRIDIRON CUP / SINGLE ELIMINATION</small><h3>4 or 8 players</h3><p>Share one code. Friends use Join Room above. Winners advance automatically.</p>'+action('Create tournament lobby',()=>cupTask(createCup),!team||online.busy,'prime')+'</section>'
  }else{
-  h+='<section class="onlineCode"><div><small>ROOM CODE</small><h2>'+room.code+'</h2></div>'+action('Copy Room Code / Link',onlineCopy,false,'prime')+'<input readonly value="'+htmlSafe(onlineRoomLink())+'" onfocus="this.select()"></section><div class="grid two">'+[0,1].map(i=>{let p=room.players[i],t=p&&teams[p.team];return '<section class="onlineLobbyCard" '+(t?'style="border-color:'+t.a+'"':'')+'><small>'+(i===online.seat?'YOUR TEAM':i===0?'HOST':'CHALLENGER')+'</small>'+(t?'<div class="onlineTeam"><img src="'+helmets[p.team].src+'" alt=""><div><h3>'+t.name+'</h3><p>OFF '+p.off+' / DEF '+p.def+' · PRESTIGE '+Math.round(p.prestige)+'</p><b>'+(Date.now()-(room.seen?.[i]||0)>16000?'CONNECTION LOST':room.ready[i]?'READY':'CONNECTED')+'</b></div></div><details><summary>Offensive starters</summary>'+p.roster.map(v=>'<div class="row">#'+v.n+' '+htmlSafe(v.name)+'<b>'+v.ov+'</b></div>').join('')+'</details>':'<p>Waiting for opponent...</p>')+'</section>'}).join('')+'</div><section><p>Both players must be ready. Two-minute quarters. Dynasty saves are not modified.</p>'+action(room.ready[online.seat]?'Not ready':'Ready',onlineReadyToggle,online.pendingReady!==null||!room.players[1],'prime')+action('Leave room',onlineLeave)+'</section>'
+  h+='<section class="onlineCode"><div><small>ROOM CODE</small><h2>'+(tournament?.data.code||room.code)+'</h2></div>'+(room.match?'<b> GRIDIRON CUP / GAME '+(room.match.index+1)+'</b>':action('Copy Room Code / Link',onlineCopy,false,'prime'))+'<input readonly value="'+htmlSafe(onlineRoomLink())+'" onfocus="this.select()"></section><div class="grid two">'+[0,1].map(i=>{let p=room.players[i],t=p&&teams[p.team];return '<section class="onlineLobbyCard" '+(t?'style="border-color:'+t.a+'"':'')+'><small>'+(i===online.seat?'YOUR TEAM':i===0?'HOST':'CHALLENGER')+'</small>'+(t?'<div class="onlineTeam"><img src="'+helmets[p.team].src+'" alt=""><div><h3>'+t.name+'</h3><p>OFF '+p.off+' / DEF '+p.def+' · PRESTIGE '+Math.round(p.prestige)+'</p><b>'+(Date.now()-(room.seen?.[i]||0)>16000?'CONNECTION LOST':room.ready[i]?'READY':'CONNECTED')+'</b></div></div><details><summary>Offensive starters</summary>'+p.roster.map(v=>'<div class="row">#'+v.n+' '+htmlSafe(v.name)+'<b>'+v.ov+'</b></div>').join('')+'</details>':'<p>Waiting for opponent...</p>')+'</section>'}).join('')+'</div><section><p>Both players must be ready. Two-minute quarters. Dynasty saves are not modified.</p>'+action(room.ready[online.seat]?'Not ready':'Ready',onlineReadyToggle,online.pendingReady!==null||!room.players[1],'prime')+action(room.match?'Forfeit matchup':'Leave room',onlineLeave)+'</section>'
  }
 
  h+=rankPanel()
@@ -5920,7 +6257,7 @@ function onlineFrame(){
  const kickShot=['kick','kickFlight'].includes(phase)&&kick
  const wireBall=ball?{x:ball.x,y:ball.y,z:ball.z||0,spiral:phase==="flight",pitch:air?flightAttitude(air,clamp(air.t/air.duration,0,1)):-.25,held:ball===carrier,defense:!!ball.d,spin:air?.t>0?air.t*27:0}:null
  return {phase,returnKind:returns?.kind,fair:returns?.fair,reaction:phase==='break'&&msg==='INTERCEPTION'&&air?.stolen&&air.reaction!=null?stamp-air.reaction:null,capThrow:air?.capThrow,score:onlineCanonicalScore(),q,time,down,line,spot,pc,play,downId:online.down,readyAt:online.readyAt,scheme,elapsed,msg,detail,gameClockRunning,
- players:players.map(p=>{const a=pose(p);return {x:p.x,y:p.y,n:p.n,d:p.d,jersey:jerseyFor(p),netToe:p.toeAt!=null&&toeTime(p)<1?toeTime(p):undefined,toeSide:p.toeSide,netGrab:snagPose(p)||undefined,heading:p.heading??(p.d?Math.PI:0),skin:p.skin,motion:p.motion||0,stride:p.stride??p.n,rush:!!p.rush,block:!!a.block,fall:a.fall||0,angle:a.angle||0,reach:a.reach||0,hurdle:a.hurdle||0,lift:a.lift||0,crouch:a.crouch||0,throwT:a.throwing?air.t:null}}),
+ players:players.map(p=>{const a=pose(p);return {x:p.x,y:p.y,n:p.n,d:p.d,jersey:jerseyFor(p),netHeat:p.d?0:heatOf(p.n),netToe:p.toeAt!=null&&toeTime(p)<1?toeTime(p):undefined,toeSide:p.toeSide,netGrab:snagPose(p)||undefined,heading:p.heading??(p.d?Math.PI:0),skin:p.skin,motion:p.motion||0,stride:p.stride??p.n,rush:!!p.rush,block:!!a.block,fall:a.fall||0,angle:a.angle||0,reach:a.reach||0,hurdle:a.hurdle||0,lift:a.lift||0,crouch:a.crouch||0,throwT:a.throwing?air.t:null}}),
  ball:wireBall,carrier:carrier?.n,kick:kickShot?{pat:!!kick.pat,onside:!!kick.onside,yards:kick.yards,flight:kick.flight??0,aim:kick.aim??0,power:kick.power,window:kick.window,recoverAt:kick.recoverAt??45}:null,weather:{snow,rain,lighting,wind},clock:Date.now()}
 }
 function onlineDownReady(){if(!onlineActive())return;online.down++;online.readyAt=onlineNow();online.locked=null}
@@ -6048,7 +6385,7 @@ function onlineDefenseSpeed(p,speed){
 }
 function onlineHandoff(nextSeat,at,reason,extra={}){
  if(!onlineActive()||online.transfer)return
- online.transfer={next:nextSeat,score:onlineCanonicalScore(),q,time,spot:Math.max(1,Math.min(99,Math.floor(at))),timeouts:side===0?[timeouts,cpuTimeouts]:[cpuTimeouts,timeouts],reason,warningDone,weather:{snow,rain,lighting,wind},ot:online.room.state?.ot||null,...extra}
+ online.transfer={next:nextSeat,score:onlineCanonicalScore(),q,time,spot:Math.max(1,Math.min(99,Math.floor(at))),timeouts:side===0?[timeouts,cpuTimeouts]:[cpuTimeouts,timeouts],reason,warningDone,weather:{snow,rain,lighting,wind,quarter:stats.weatherQ||1},ot:online.room.state?.ot||null,...extra}
  phase='break';msg='CHANGE OF POSSESSION';detail=reason;aim=null;keys={};gameClockRunning=false;deadPlayClock=false
 }
 function onlineDrive(at,sendKick=null){
@@ -6105,7 +6442,7 @@ function receiveRoom(room){
  }else if(room.status==='finished'||room.status==='closed'){online.active=true;online.owner=false;online.transfer=null;hideDesk();phase='onlineView';keys={}}
 }
 async function onlineTick(){
- if(!online.room||online.busy)return
+ if(!online.room||online.busy||online.quitting||tournament&&['finished','closed'].includes(online.room.status))return
  online.busy=true
  const tokenAtRequest=online.token
  try{
@@ -6288,7 +6625,7 @@ function renderOnlineDefense(){
   }
   bit(room.status==='closed'?'OPPONENT LEFT':scores[online.seat]>scores[1-online.seat]?'VICTORY':'FINAL SCORE',720,380,7,sun)
   if(room.status==='finished')bit('GRIDIRON RANK  '+rankBook().rating,720,462,3,white)
-  arcadeButton(515,525,410,80,'MAIN MENU',onlineLeave,steel,white,3);return
+  arcadeButton(515,525,410,80,tournament?'BRACKET':'MAIN MENU',onlineLeave,steel,white,3);return
  }
  const team=off===0?a:b,def=off===0?b:a
  onlineReverseField(frame,team,def)
@@ -6421,7 +6758,7 @@ function drawDesk(){
    if(recruiting&&open)html+=action('Review Signing Day',()=>deskOpen('Hub','Transfer Portal'))
    if(tab==='Roster')html+=medical(d)+depthBoard(d,t);else if(recruiting&&!open||portal&&open){
     if(tab==='Roster')html+=medical(d)+'<section class="funds"><h3>'+dollars(d.funds)+' program fund</h3>Earn $10,000 per win or $20,000 in the postseason. Raise a player’s potential by up to 3. Overall improves in the offseason. Seniors graduate before training.</section>'
-    if(!recruiting)html+='<h3>'+(portal?'Available transfers':'Depth chart')+'</h3><p>'+d.players.length+' / 22 roster spots filled · '+(portal?'Vacancies appear first. Costs reflect rating, experience and years left. Stronger transfers start automatically.':'Starters appear first at each position.')+'</p>'
+    if(!recruiting)html+='<h3>'+(portal?'Available transfers':'Depth chart')+'</h3><p>'+d.players.length+' / 22 roster spots filled · '+(portal?'Vacancies first. Price includes star rating and eligibility. Full positions require a cut. Stronger transfers start automatically.':'Starters appear first at each position.')+'</p>'
     if(recruiting)html+=recommendedClass(d)
     let needs=positions.filter(pos=>!starter(pos))
     if(needs.length)html+='<p class="warning">Starting vacancies · '+needs.join(' / ')+'</p>'
@@ -6466,6 +6803,10 @@ function drawDesk(){
  else if(d&&screenName==='Hub')drawFaces(d)
  
 }
+function replacePrompt(p){
+ const cut=cheapestSlot(p)
+ return '<section class="warning"><h3>Make room at '+p.pos+'?</h3><p>Release '+htmlSafe(cut.name)+' ('+cut.ov+' OVR) and sign '+htmlSafe(p.name)+' ('+p.ov+' OVR) for '+dollars(transferCost(p))+'?</p>'+action('Cut and sign',()=>transfer(p,cut),false,'prime')+action('Cancel',()=>transferOffer=null)+'</section>'
+}
 function playerCard(p,recruiting,portal,left){
  let known=!recruiting||p.scouted,first=starter(p.pos)===p,depth=lineup(p.pos).length
  let school=teams.find(v=>portal&&v.name===p.school)||teams[dyn.team]
@@ -6483,7 +6824,7 @@ function playerCard(p,recruiting,portal,left){
   html+='<div class="buttons">'+act('Scout',known)+act('Offer',p.offer)+'</div>'
   if(p.offer)html+='<p>Scholarship offered</p>'+action(p.interest>=100?'Max interest':p.visit===dyn.week?'Visited this week':'Pitch '+p.pitch+' +'+Math.min(100-p.interest,pitchGain(p))+'% · $750',()=>recruit(p,p.pitch),p.interest>=100||p.visit===dyn.week||left<750)
   else if(!openings(p.pos))html+='<p>Full position / cuts allowed on Signing Day</p>'
- }else if(portal)html+='<h3>'+projection(p)+' · '+(4-p.year)+' yr left</h3><p>'+p.career.games+' games · Career '+p.career.yards+' yd · '+p.career.td+' TD · '+p.career.int+' INT</p><p>From '+p.school+' · '+depth+'/2 spots filled</p>'+action('Sign · '+dollars(transferCost(p)),()=>transfer(p),depth>=2||left<transferCost(p),'prime')
+ }else if(portal)html+='<h3>'+projection(p)+' · '+(4-p.year)+' yr left</h3><p>'+p.career.games+' games · Career '+p.career.yards+' yd · '+p.career.td+' TD · '+p.career.int+' INT</p><p>From '+p.school+' · '+depth+'/2 spots filled</p>'+action('Sign · '+dollars(transferCost(p)),()=>transfer(p),left<transferCost(p),'prime')+(transferOffer===p&&depth>=2?replacePrompt(p):'')
  else{
   let line=s=>s.yards+' yd · '+s.td+' TD · '+s.int+' INT'
   html+=cutControl(p)+'<p>Season &nbsp; '+line(p.season)+'<br>Career &nbsp; '+line(p.career)+'</p><p>'+p.season.games+' starts'+(p.growth?' · +'+p.growth+' OVR':'')+'</p>'+action(p.injury?'Injured':available(p.pos)===p?'Starter':dyn.live?'Game underway':'Promote to starter',()=>{activate(p);saveLeague()},first||!!dyn.live||!!p.injury)
@@ -6600,7 +6941,7 @@ window.onkeydown=e=>{
  keys[k]=true
  if(phase==='pass'&&gloryWRActive()&&(k==='k'||k==='j'&&!!(keys.a||keys.arrowleft)!==!!(keys.d||keys.arrowright))){
   const p=gloryPlayer()
-  if(elapsed-(p.routeMove?.at??-1)>.68)p.routeMove={at:elapsed,spin:k==='k',side:keys.a||keys.arrowleft?-1:1}
+  if(k==='j'||elapsed-(p.routeMove?.at??-1)>.68)p.routeMove={at:elapsed,spin:k==='k',side:keys.a||keys.arrowleft?-1:1}
   return
  }
  if(k==='c'&&phase==='returnAir'){fairSignal();return}

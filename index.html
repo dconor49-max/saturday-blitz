@@ -666,7 +666,7 @@ function receiveKick(kind,at){
  const escorts=players.filter(p=>!p.d&&p!==carrier)
  defenders.forEach((d,i)=>{
   d.rush=false;d.fall=0;d.spy=false;d.y=3+i*4.7;d.x=land+(punt?24:30)+rand()*9
-  d.coverSpeed=7.5+rand()*.95+(D.def-85)*.028;d.heading=Math.PI
+  d.coverSpeed=(onlineActive()?8.18:7.5)+rand()*.95+(D.def-85)*.028;d.heading=Math.PI
  })
  // Leave the deepest safety free and match the other ten by field position.
  const safety=defenders.reduce((a,b)=>a.x>b.x?a:b)
@@ -677,7 +677,7 @@ function receiveKick(kind,at){
   const d=threats[i]
   p.x=land+(punt?5:8)+i%3*1.6;p.y=d.y*.78+lane0*.22;p.cover=d
   p.seal=d.y<returns.seam?-1:1
-  p.hold=(punt?1.65:1.3)+rand()*1.45+(U.off-D.def)*.012
+  p.hold=(onlineActive()?-.36:0)+(punt?1.65:1.3)+rand()*1.45+(U.off-D.def)*.012
  })
  returns.safety=safety;returns.escorts=escorts
 }
@@ -710,7 +710,7 @@ function updateEscorts(a,dt){
     if(p.cover)continue
     let best=Infinity
     for(const d of defenders){
-     if((d===a.safety&&carrier.x-a.land<16)||taken.has(d)||d.stun>0||d.freeUntil>elapsed||d.x<carrier.x+.65||d.x<p.x-3)continue
+     if((d===a.safety&&carrier.x-a.land<(onlineActive()?23:16))||taken.has(d)||d.stun>0||d.freeUntil>elapsed||d.x<carrier.x+.65||d.x<p.x-3)continue
      const depth=d.x-carrier.x
      const cost=dist(p,d)+.76*Math.abs(d.y-a.seam)+.26*depth
      if(cost<best){best=cost;p.cover=d}
@@ -731,7 +731,7 @@ function updateEscorts(a,dt){
   }
   if(dist(p,d)<2.14){
    d.tie=(d.tie||0)+dt*(live?1:.28)
-   if(d.tie>p.hold+(kick?.46:.24)){d.freeUntil=elapsed+.72;p.cover=null;continue}
+   if(d.tie>p.hold+(kick?.46:.24)){d.freeUntil=elapsed+(onlineActive()?1.02:.72);p.cover=null;continue}
    p.engaged=d.engaged=true
    d.y=clamp(d.y+p.seal*dt*(d.tie<.95?3.05:1.35),1,52);d.x+=dt*.45
    move(p,{x:d.x-1.08,y:d.y-p.seal*.56},9,dt)
@@ -766,7 +766,7 @@ function returnStep(dt){
   if(d.engaged)continue
   const live=phase==='run',lead=live?Math.min(.52,dist(d,carrier)/19):0
   move(d,{x:live?carrier.x+carrier.vx*lead:carrier.x+2.1,y:live?carrier.y+carrier.vy*lead*.65:carrier.y+(d.y-carrier.y)*.52},d.coverSpeed+(live?.68:0),dt)
-  if(live&&dist(d,carrier)<1.45&&!d.engaged&&!evade(d)){
+  if(live&&dist(d,carrier)<(onlineActive()?1.56:1.45)&&!d.engaged&&!evade(d)){
    if(arm>0){arm=0;d.stun=.85;continue}
    challenge(d);if(wrap)break
   }
@@ -2235,7 +2235,7 @@ function simulatePlay(dt){
  }else if(!p.rush){
  if(p.spy&&(phase==='pass'||phase==='flight')){goal={x:spot+2.6,y:clamp(qb.y,5,48)};speed*=.91}
  else if(onlineActive()&&p.onlineBlitz&&(phase==='pass'||phase==='flight'||phase==='trick')){goal=qb;speed*=1.03}
- else if(onlineShellRead(p)){goal=onlineShellRead(p);speed*=1.025}
+ else if(onlineActive()&&(p.onlineShell||p.under||p.doubleOne)){goal=onlineShellRead(p)||p.base;speed*=1.025}
  else if(trickRead(p)){let read=trickRead(p);goal=read.goal;speed*=read.speed}
  else if(tendency&&scheme==='TWO HIGH'&&p.n>=25&&(!p.lockedRoute||elapsed<.48)){goal=shellHelp(p);speed*=1.055}
  else if(tendency&&scheme==='LOAD BOX'&&p.n>=25&&!p.lockedRoute&&elapsed<.76&&phase!=='flight'){goal={x:p.origin.x>spot+8?spot+4:spot+2,y:p.y};speed*=.6}
@@ -4598,7 +4598,7 @@ function titlePlay(ctx,act,u){
 }
 
 // Increase once per Saturday Blitz prompt, never on page load.
-const blitzRevision=85
+const blitzRevision=86
 const blitzVersion='v'+(blitzRevision/100).toFixed(2)
 function paintArcade(canvas,opening,d,career=false){
  if(canvas.width!==2112){canvas.width=2112;canvas.height=1152}
@@ -5012,8 +5012,8 @@ function rankPanel(){
 }
 
 const ONLINE_CALL_MS=8500,ONLINE_INTRO_MS=6500
-const coverageCalls=['Man Blitz','Zone Coverage','Cover 2 / Deep Shell','Prevent','Press Man']
-const frontCalls=['Stuff the Run','Pass Rush / Edge Blitz','Spy QB','Balanced Base']
+const coverageCalls=['Man Blitz','Zone Coverage','Cover 2 / Deep Shell','Prevent','Press Man','Cover 3 Match','Quarters','Robber','Bracket WR1']
+const frontCalls=['Stuff the Run','Pass Rush / Edge Blitz','Spy QB','Balanced Base','A Gap Blitz','Nickel Blitz','Contain']
 function onlineTeam(){
  const chosen=online.preset??dyn?.team; if(chosen==null)return null;const t=teams[chosen];const saved=dyn?.team===chosen
  const roster=numbers.map((n,i)=>{let p=saved?starter(positions[i]):null;return {n,name:p?.name||positions[i]+' '+n,ov:p?.ov??t.off,speed:p?.speed??t.off,power:p?.power??t.off,skill:p?.skill??t.off,stamina:p?.stamina??t.off,skin:p?.skin||complexions[i%complexions.length]}})
@@ -5061,28 +5061,28 @@ async function cloudConnect(){
  await user.getIdToken();
  return {...connection,uid:user.uid};
 }
-function cloudCode(){const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';return Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>alphabet[x%alphabet.length]).join('')}
+function cloudCode(){const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';return Array.from(crypto.getRandomValues(new Uint8Array(4)),x=>alphabet[x%alphabet.length]).join('')}
 function cloudDecode(v){return v?JSON.parse(v.payload):null}
 function cloudEncode(r){return {host:r.tokens[0],guest:r.tokens[1]||'',payload:JSON.stringify(r)}}
 function fail(s){throw Error(s)}
 function team(t){if(!t||t.dynasty!==true||!Number.isInteger(t.team)||t.team<0||t.team>=teams.length||!Array.isArray(t.roster)||t.roster.length>30)fail('Valid Dynasty team required');return t}
 function view(r){const {tokens,touched,...publicRoom}=r;return publicRoom}
-function cloudAct(b,current,uid){let r,seat,token; if(b.action==='create'){const t=team(b.team);r={code:b.code,players:[t,null],tokens:[uid,null],ready:[false,false],status:'lobby',active:0,epoch:0,frame:null,call:null,state:null,touched:Date.now()};seat=0;token=r.tokens[0]}else{r=current;if(!r)fail('Room data unavailable during update; retry.');if(b.action==='join'){if(r.status!=='lobby'||r.players[1]||r.tokens[0]===uid)fail('Room is full or already started');r.players[1]=team(b.team);seat=1;token=r.tokens[1]=uid}else{seat=r.tokens.indexOf(b.token);if(seat<0||!b.token)fail('Invalid room token');switch(b.action){case 'poll':break;case 'leave':if(r.status==='lobby'&&seat===1){r.players[1]=null;r.tokens[1]=null;r.ready=[false,false]}else r.status='closed';break;case 'ready':if(r.status!=='lobby')fail('Game already started');r.ready[seat]=!!b.ready;if(r.players.every(Boolean)&&r.ready.every(Boolean)){r.status='playing';const winner=b.coin===1?1:0,begins=b.now||Date.now();r.toss={winner,face:winner===0?'HEADS':'TAILS',begins,night:!!b.nightGame,ends:begins+ONLINE_INTRO_MS+(b.nightGame?3600:0)};r.active=winner;r.epoch=1;}break;case 'frame':case 'transfer':case 'call':if(r.toss&&b.now&&b.now<r.toss.ends)fail('Coin toss in progress');if(r.status!=='playing'||b.epoch!==r.epoch)fail('Stale game turn');if(b.action==='frame'){if(seat!==r.active||!b.frame||!Number.isInteger(b.frame.downId))fail('Invalid frame');if(r.frame&&b.frame.downId<r.frame.downId)fail('Stale down');if(r.frame?.downId!==b.frame.downId)r.call=null;r.frame=b.frame}else if(b.action==='transfer'){if(seat!==r.active||!b.state||![0,1].includes(b.state.next))fail('Invalid possession');r.state=b.state;r.active=b.state.next;r.epoch++;r.frame=null;r.call=null;if(b.state.final)r.status='finished'}else{if(seat===r.active||r.frame?.phase!=='ready'||b.downId!==r.frame.downId||r.call||(b.now&&b.now-r.frame.readyAt>=ONLINE_CALL_MS))fail('Call unavailable');if(!['Man Blitz','Zone Coverage','Cover 2 / Deep Shell','Prevent','Press Man'].includes(b.coverage)||!['Stuff the Run','Pass Rush / Edge Blitz','Spy QB','Balanced Base'].includes(b.focus))fail('Invalid defensive call');r.call={epoch:r.epoch,downId:b.downId,coverage:b.coverage,focus:b.focus}}break;default:fail('Unknown action')}}}r.touched=Date.now();r.seen=r.seen||[0,0];r.seen[seat]=Date.now();return {room:view(r),seat,token,raw:r}}
+function cloudAct(b,current,uid){let r,seat,token; if(b.action==='create'){const t=team(b.team);r={code:b.code,players:[t,null],tokens:[uid,null],ready:[false,false],status:'lobby',active:0,epoch:0,frame:null,call:null,state:null,touched:Date.now()};seat=0;token=r.tokens[0]}else{r=current;if(!r)fail('Room data unavailable during update; retry.');if(b.action==='join'){if(r.status!=='lobby'||r.players[1]||r.tokens[0]===uid)fail('Room is full or already started');r.players[1]=team(b.team);seat=1;token=r.tokens[1]=uid}else{seat=r.tokens.indexOf(b.token);if(seat<0||!b.token)fail('Invalid room token');switch(b.action){case 'poll':break;case 'leave':if(r.status==='lobby'&&seat===1){r.players[1]=null;r.tokens[1]=null;r.ready=[false,false]}else r.status='closed';break;case 'ready':if(r.status!=='lobby')fail('Game already started');r.ready[seat]=!!b.ready;if(r.players.every(Boolean)&&r.ready.every(Boolean)){r.status='playing';const winner=b.coin===1?1:0,begins=b.now||Date.now();r.toss={winner,face:winner===0?'HEADS':'TAILS',begins,night:!!b.nightGame,ends:begins+ONLINE_INTRO_MS+(b.nightGame?3600:0)};r.active=winner;r.epoch=1;}break;case 'frame':case 'transfer':case 'call':if(r.toss&&b.now&&b.now<r.toss.ends)fail('Coin toss in progress');if(r.status!=='playing'||b.epoch!==r.epoch)fail('Stale game turn');if(b.action==='frame'){if(seat!==r.active||!b.frame||!Number.isInteger(b.frame.downId))fail('Invalid frame');if(r.frame&&b.frame.downId<r.frame.downId)fail('Stale down');if(r.frame?.downId!==b.frame.downId)r.call=null;r.frame=b.frame}else if(b.action==='transfer'){if(seat!==r.active||!b.state||![0,1].includes(b.state.next))fail('Invalid possession');r.state=b.state;r.active=b.state.next;r.epoch++;r.frame=null;r.call=null;if(b.state.final)r.status='finished'}else{if(seat===r.active||r.frame?.phase!=='ready'||b.downId!==r.frame.downId||r.call||(b.now&&b.now-r.frame.readyAt>=ONLINE_CALL_MS))fail('Call unavailable');if(!coverageCalls.includes(b.coverage)||!frontCalls.includes(b.focus))fail('Invalid defensive call');r.call={epoch:r.epoch,downId:b.downId,coverage:b.coverage,focus:b.focus}}break;default:fail('Unknown action')}}}r.touched=Date.now();r.seen=r.seen||[0,0];r.seen[seat]=Date.now();return {room:view(r),seat,token,raw:r}}
 
-async function roomRequest(action,extra={}){
+async function roomRequest(action,extra={},retry=0){
  const {db,instance,uid}=await cloudConnect();
  const b={action,code:online.room?.code,token:uid,...extra,now:onlineNow()};
  if(action==='ready')b.nightGame=Math.random()<.25; if(action==='ready')b.coin=crypto.getRandomValues(new Uint8Array(1))[0]&1;
  if(action==='create')b.code=cloudCode();
  else b.code=String(b.code||'').trim().toUpperCase();
- if(!/^[A-Z2-9]{6}$/.test(b.code||''))throw Error('Enter a valid six-character room code.');
- const ref=db.ref(instance,'rooms/'+b.code);
+ if(!/^[A-Z2-9]{4}(?:[A-Z2-9]{2})?$/.test(b.code||''))throw Error('Enter the four-character room code.');
+ const ref=db.ref(instance,'rooms/'+(b.code.length===4?'SB'+b.code:b.code));
  if(action==='poll'&&cloudRef===b.code&&cloudCache&&Date.now()-cloudHeartbeat<5000){return {room:view(cloudCache),seat:cloudCache.tokens.indexOf(uid),token:uid}}
  // Prime the local transaction cache before applying room mutations.
  if(cloudRef!==b.code||action==='create'||action==='join'){
   const snap=await db.get(ref);
   if(action==='join'&&!snap.exists())throw Error('Room not found');
-  if(action==='create'&&snap.exists())throw Error('Room code collision; try again.');
+  if(action==='create'&&snap.exists()){if(retry<4)return roomRequest(action,extra,retry+1);throw Error('Room code collision; try again.')}
  }
  // A transaction may initially receive null even after get(). Returning null
  // lets Firebase retry against the server value instead of aborting locally.
@@ -5129,7 +5129,7 @@ function onlineScreen(){
   h+='<section><h3>Your team</h3><label>Choose college<select id="onlinePreset" '+(online.busy?'disabled':'')+' onchange="online.preset=this.value===\'\'?null:+this.value;onlineRefresh()"><option value="">Choose a college</option>'+teams.map((v,i)=>'<option value="'+i+'" '+(i===team?.team?'selected':'')+'>'+v.name+' '+v.mascot+'</option>').join('')+'</select></label>'
   if(team)h+='<div class="onlineTeam"><img src="'+helmets[team.team].src+'" alt=""><div><h3>'+t.name+' '+t.mascot+'</h3><p>'+(dyn?.team===team.team?'Saved Dynasty starters':'Online-only college roster')+' / OFF '+team.off+' / DEF '+team.def+'</p></div></div>'
   h+='<p>Choose any school for this online match. Your saved Dynasty is unchanged.</p>'
-  h+='</section><div class="grid two"><section><h3>Create a room</h3><p>Host a game and send your friend the room code.</p>'+action('Create Room',()=>onlineConnect(true),online.busy,'prime')+'</section><section><h3>Join a room</h3><label>Room code<input id="roomCode" maxlength="32" autocomplete="off" placeholder="H7K2Q9" value="'+htmlSafe(onlineQuery())+'"></label>'+action('Join Room',()=>onlineConnect(false),online.busy,'prime')+'</section></div>'
+  h+='</section><div class="grid two"><section><h3>Create a room</h3><p>Host a game and send your friend the four-character room code.</p>'+action('Create Room',()=>onlineConnect(true),online.busy,'prime')+'</section><section><h3>Join a room</h3><label>Room code<input id="roomCode" maxlength="6" autocomplete="off" placeholder="H7K2" value="'+htmlSafe(onlineQuery())+'"></label>'+action('Join Room',()=>onlineConnect(false),online.busy,'prime')+'</section></div>'
  }else{
   h+='<section class="onlineCode"><div><small>ROOM CODE</small><h2>'+room.code+'</h2></div>'+action('Copy Room Code / Link',onlineCopy,false,'prime')+'<input readonly value="'+htmlSafe(onlineRoomLink())+'" onfocus="this.select()"></section><div class="grid two">'+[0,1].map(i=>{let p=room.players[i],t=p&&teams[p.team];return '<section class="onlineLobbyCard" '+(t?'style="border-color:'+t.a+'"':'')+'><small>'+(i===online.seat?'YOUR TEAM':i===0?'HOST':'CHALLENGER')+'</small>'+(t?'<div class="onlineTeam"><img src="'+helmets[p.team].src+'" alt=""><div><h3>'+t.name+'</h3><p>OFF '+p.off+' / DEF '+p.def+' · PRESTIGE '+Math.round(p.prestige)+'</p><b>'+(Date.now()-(room.seen?.[i]||0)>16000?'CONNECTION LOST':room.ready[i]?'READY':'CONNECTED')+'</b></div></div><details><summary>Offensive starters</summary>'+p.roster.map(v=>'<div class="row">#'+v.n+' '+htmlSafe(v.name)+'<b>'+v.ov+'</b></div>').join('')+'</details>':'<p>Waiting for opponent...</p>')+'</section>'}).join('')+'</div><section><p>Both players must be ready. Two-minute quarters. Dynasty saves are not modified.</p>'+action(room.ready[online.seat]?'Not ready':'Ready',onlineReadyToggle,online.pendingReady!==null||!room.players[1],'prime')+action('Leave room',onlineLeave)+'</section>'
  }
@@ -5173,20 +5173,23 @@ function onlineScheme(){
 function onlineAlign(){
  if(!onlineActive()||!online.locked)return
  const {coverage:c,focus:f}=online.locked
- zone=c==='Zone Coverage'||c==='Cover 2 / Deep Shell'||c==='Prevent'
+ zone=c==='Cover 3 Match'||c==='Quarters'||c==='Zone Coverage'||c==='Cover 2 / Deep Shell'||c==='Prevent'
  spyActive=f==='Spy QB'
  const shell=c==='Cover 2 / Deep Shell'||c==='Prevent',deep=c==='Prevent'
  const box=f==='Stuff the Run',edge=f==='Pass Rush / Edge Blitz'
  const depth=x=>clamp(spot+x,spot+.85,107)
  for(const d of defenders){
-  d.onlineShell=false;d.onlineBlitz=false;d.spy=false
+  d.third=d.under=d.doubleOne=false;d.onlineShell=false;d.onlineBlitz=false;d.spy=false
   if(d.rush){
    const i=d.n-92;d.x=depth(edge?.87:1.05)
    d.y=26+i*(edge?3.65:box?2.05:2.65)
-   d.release=Math.max(.85,d.origin.release-(edge?.75:box?.22:c==='Man Blitz'?.46:0)+(deep?.46:0))
+   if(f==='Contain'&&Math.abs(i)===2)d.y=26+i*4.1
+   if(f==='A Gap Blitz')d.y=26+i*1.95
+   if(f==='Nickel Blitz')d.y+=1.35
+   d.release=Math.max(.85,d.origin.release-.21-(edge?.75:box?.22:c==='Man Blitz'?.46:0)+(deep?.46:0))
    continue
   }
-  d.mark=d.origin.mark;d.react=d.origin.react*(c==='Press Man'?.68:c==='Man Blitz'?.84:1)
+  d.mark=d.origin.mark;d.react=d.origin.react*.82*(c==='Press Man'?.68:c==='Man Blitz'?.84:1)
   d.lockedRoute=!zone;d.carry=shell||c==='Zone Coverage'
   const i=d.n-21
   if(i<4){
@@ -5200,16 +5203,53 @@ function onlineAlign(){
    d.x=depth(deep?28:shell?18:c==='Man Blitz'?11.5:13.5)
    d.y=shell?39:31;d.mark=null;d.onlineShell=true
   }
+  if(c==='Cover 3 Match'){
+   if(i===0||i===3||i===5){
+    d.onlineShell=true;d.mark=null;d.x=depth(i===5?16:9);d.y=i===5?26.65:i===0?8:45
+    d.third=true
+   }else{d.carry=true;d.x=depth(i===4?4:5)}
+  }
+  if(c==='Quarters'){
+   if(i<4){d.x=depth(i===1||i===2?11:8);d.y=[6.5,19,34,46.8][i];d.lockedRoute=d.carry=true}
+   if(i===5){d.onlineShell=false;d.under=true;d.x=depth(6);d.y=26.65}
+  }
+  if(c==='Robber'&&i===5){d.onlineShell=false;d.under=true;d.x=depth(8);d.y=26.65}
+  if(c==='Bracket WR1'&&i===5){d.onlineShell=false;d.doubleOne=true;d.x=depth(10);d.y=clamp(receivers[0].y+6,6,47)}
+  if(i===4&&f==='A Gap Blitz'){
+   d.x=depth(2);d.y=27.4;d.onlineBlitz=true;d.onlineShell=false;d.mark=null
+  }
+  if(i===4&&f==='Nickel Blitz'){
+   d.x=depth(2.45);d.y=clamp(receivers[1].y+1.4,9,22);d.onlineBlitz=true;d.onlineShell=false;d.mark=null
+  }
   if(i===4&&box){d.x=depth(2.9);d.y=24.1;d.mark=rb;d.onlineShell=false;d.onlineBlitz=false;d.lockedRoute=true}
-  if(i===5&&box){d.x=depth(5.4);d.y=30.2;d.onlineShell=false;d.mark=null}
+  if(i===5&&box&&!d.doubleOne){d.x=depth(5.4);d.y=30.2;d.onlineShell=false;d.mark=null}
   if(i===4&&edge){d.x=depth(1.55);d.y=34.5;d.onlineBlitz=true;d.mark=null;d.onlineShell=false}
   if(i===4&&spyActive){d.x=depth(4.2);d.y=26.5;d.spy=true;d.mark=null;d.onlineBlitz=false;d.onlineShell=false}
-  if(i===5&&spyActive&&!shell){d.mark=rb;d.onlineShell=false;d.lockedRoute=true}
+  if(i===5&&spyActive&&!shell&&!d.doubleOne&&!d.under&&!d.third){d.mark=rb;d.onlineShell=false;d.lockedRoute=true}
   d.base={x:depth(d.x-spot+(d.onlineShell?3:zone?3:1)),y:d.y}
  }
 }
 function onlineShellRead(p){
- if(!onlineActive()||!online.locked||!p.onlineShell)return null
+ if(!onlineActive()||!online.locked)return null
+ const thrown=phase==='flight'&&air?.t>p.react
+ if(p.doubleOne){
+  const m=receivers[0]
+  if(thrown&&air.receiver===m)return air
+  return {x:Math.min(108,Math.max(spot+6,m.x+2.6)),y:clamp(m.y+(m.y<26?1.3:-1.3),1,52)}
+ }
+ if(p.under){
+  if(thrown&&air.x<spot+16&&Math.abs(air.y-26)<14)return air
+  let best=null,closest=Infinity
+  for(const m of receivers){let d=Math.abs(m.y-26)+Math.abs(m.x-spot-7);if(d<closest){closest=d;best=m}}
+  return closest<14?{x:Math.min(107,best.x+.7),y:best.y+best.vy*.12}:p.base
+ }
+ if(!p.onlineShell)return null
+ if(p.third){
+  if(thrown&&Math.abs(air.y-p.base.y)<12&&air.x>spot+6)return air
+  let deepest=null
+  for(const m of receivers)if(Math.abs(m.y-p.base.y)<11&&(!deepest||m.x>deepest.x))deepest=m
+  return deepest?{x:Math.min(108,Math.max(p.base.x,deepest.x+2)),y:p.base.y*.32+deepest.y*.68}:p.base
+ }
  const side=p.base.y<26.5?-1:1,deep=online.locked.coverage==='Prevent'
  if(phase==='flight'&&air?.t>p.react&&Math.abs(air.y-p.base.y)<(deep?25:18)&&air.x>spot+8)return {x:air.x,y:air.y}
  const routes=receivers.filter(r=>(r.y-26.5)*side>=-3&&r.x>spot+5)
@@ -5219,6 +5259,8 @@ function onlineShellRead(p){
 function onlineDefenseSpeed(p,speed){
  if(!onlineActive()||!online.locked)return speed
  let {coverage:c,focus:f}=online.locked
+ speed*=p.rush?1.045:phase==='run'?1.045:1.032
+ if(f==='Contain'&&p.rush&&Math.abs(p.n-92)===2&&carrier===qb)speed*=1.13
  if(p.rush&&f==='Pass Rush / Edge Blitz')speed*=1.12
  if(p.onlineBlitz) speed*=1.055
  if(c==='Prevent'&&p.rush) speed*=.91
@@ -5258,7 +5300,7 @@ function receiveRoom(room){
  if(!room)return
  if(room.frame&&room.frame.clock!==online.room?.frame?.clock){online.previousFrame=online.room?.epoch===room.epoch?online.room.frame:null;online.frameAt=Date.now()}
  const newTurn=online.room?.epoch!==room.epoch;online.room=room
- if(newTurn){online.previousFrame=null;online.viewX=null;online.viewY=null}
+ if(newTurn){broadcastKey=null;online.previousFrame=null;online.viewX=null;online.viewY=null}
  if(room.status==='finished')saveResult(room)
  if(room.status==='playing'){
   if(room.toss&&onlineNow()<room.toss.ends){online.active=true;online.owner=false;online.epoch=-1;online.pendingReady=null;online.pendingCall=null;leagueGame=gloryGame=false;hideDesk();phase='onlineIntro';keys={};aim=null;paused=false;return}
@@ -5341,41 +5383,45 @@ function renderOnlineIntro(){
  bit(t<2.5?'GOOD LUCK, CAPTAINS':t<4.2?'COIN IS IN THE AIR':toss.face+'  /  '+winner.name+' WINS',720,733,3.7,sun,'center',820)
  bit(t<4.2?'PREGAME COIN TOSS':winner.name+' RECEIVES THE OPENING KICKOFF',720,788,2.5,white,'center',820)
 }
+let broadcastTurf,broadcastKey,broadcastTime=-Infinity
 function onlineReverseField(frame,team,def){
- const bx=28,by=158,bw=919,bh=522,cx=bx+bw/2,base=by+bh+12
+ const bx=28,by=158,bw=919,bh=522
  const f=frame||{spot:25,line:35,phase:'ready',players:[]},ready=f.phase==='ready',kickShot=f.kick
- // Reverse BOTH field axes; the opponent is advancing TOWARD this camera.
- const focus=f.phase==='returnAir'?f.spot:ready?f.spot+3:kickShot?kickShot.onside?43:95:f.ball?.x??f.spot
- const targetX=clamp(focus,1,106),targetY=ready||kickShot?26.65:clamp(f.ball?.y??26.65,15,38)
- if(online.viewX==null){online.viewX=targetX;online.viewY=targetY}
- online.viewX+=(targetX-online.viewX)*.12;online.viewY+=(targetY-online.viewY)*.09
- const near=ready?Math.max(online.viewX+27,f.spot+30):online.viewX+21,maxX=Math.min(110,near)
- const k=x=>26/(1+Math.max(0,near-x)*.038)
- const project=(x,y,z=0)=>[cx+(online.viewY-y)*k(x),base-(near-x)*k(x)*.68-z*k(x)*.9]
- const plane=(x,a,y,b,c)=>polygon([project(x,y),project(a,y),project(a,b),project(x,b)],c)
- g.save();g.beginPath();g.rect(bx,by,bw,bh);g.clip()
- const sky=g.createLinearGradient(0,by,0,by+215);sky.addColorStop(0,f.weather?.lighting==='night'?'#1b3148':'#79a5bf');sky.addColorStop(1,'#d7ded7');rect(bx,by,bw,bh,sky)
- onlineStand(bx,by+19,bw,7,19,team,def)
- rect(bx,by+152,bw,12,'#b0b8b9');rect(bx,by+164,bw,bh-164,'#465862')
- // Sideline retaining walls and corner tunnels connect the turf to the seating.
- for(let y of [-5,58.3]){const inner=y<0?y+3:y-3;const outer=y<0?y-5:y+5;plane(maxX,-14,inner,outer,'#73867e');plane(maxX,-14,outer,y<0?y-12:y+12,'#344a53')}
- const [lx,ly]=project(-13,-5),[rx,ry]=project(-13,58.3);polygon([[lx,ly],[rx,ry],[rx,ry-29],[lx,ly-29]],'#354d50');stroke(lx,ly-26,rx,ry-26,'#bfccd0',3)
- const snowy=f.weather?.snow
- plane(maxX,-14,-5,58.3,snowy?'#ced9db':'#567952')
- for(let x=-10;x<maxX;x+=5)plane(Math.min(maxX,x+5),x,0,53.3,x<0?team.c:x>=100?def.c:snowy?(x%10?'#bbcfc5':'#cdded8'):x%10?'#347d48':'#3c8950')
- // Fixed turf-grain points are projected, so they move with the field rather than with the screen.
- for(let i=0;i<360;i++){const x=((i*163)%1199)/10-10,y=((i*277)%527)/10;if(x>maxX||x<0||x>100)continue;const [xx,yy]=project(x,y);rect(xx,yy,Math.max(1,k(x)*.1),1,snowy?'#ffffff29':'#123a232a')}
- for(let x=0;x<=Math.min(100,maxX);x++){
-  let scale=k(x)
-  if(x%5===0)stroke(...project(x,0),...project(x,53.3),'#edf5e7',Math.max(1,scale*(x%10?.08:.14)))
-  else for(let y of [1,19.6,33.7,52.3])stroke(...project(x,y-.38),...project(x,y+.38),'#eff7e6dd',Math.max(.75,scale*.075))
-  if(x%10===0&&x>0&&x<100)for(let y of [5.6,47.7]){
-   const [xx,yy]=project(x,y);text(Math.min(x,100-x),xx,yy-3,Math.max(8,scale*1.05),'#e5f3da')
+ const focus=kickShot?(kickShot.onside?47:105):ready?f.spot+5:f.phase==='returnAir'?f.spot:f.ball?.x??f.spot
+ const lateral=ready||kickShot?26.65:clamp(f.ball?.y??26.65,10,43)
+ const now=performance.now(),dt=clamp((now-(online.panAt??now))/1000,0,.12)
+ online.panAt=now
+ if(online.viewX==null||Math.abs(online.viewX-focus)>30){online.viewX=focus;online.viewY=lateral}
+ online.viewX+=(focus-online.viewX)*(1-Math.exp(-10*dt))
+ online.viewY+=(lateral-online.viewY)*(1-Math.exp(-9*dt))
+ const saved=[g,H,A,U,D,score,side,cam,lane,zoom,returns,lighting,snow,rain,wind,stamp,down]
+ const screen=g
+ try{
+  H=onlineTeamInfo(0);A=onlineTeamInfo(1);U=team;D=def;side=0
+  score=f.score||online.room.state?.score||[0,0];down=f.down||1;stamp=now/1000
+  const w=f.weather||online.room.state?.weather||{}
+  lighting=w.lighting||'day';snow=!!w.snow;rain=!!w.rain;wind=w.wind||{speed:0,x:0,y:0}
+  returns=f.returnKind?{kind:f.returnKind}:null
+  const key=[H.id,A.id,online.room.epoch,f.downId,f.phase,f.returnKind,lighting,snow,rain,score.join()].join('/')
+  const moving=!ready&&f.phase!=='break'
+  if(!broadcastTurf||key!==broadcastKey||now-broadcastTime>=(moving?48:120)){
+   broadcastTurf??=pixelSheet(960,600)
+   cam=online.bgX=clamp(100-online.viewX-(ready?13:8),-7,94)
+   lane=online.bgY=53.3-online.viewY
+   zoom=online.bgZoom=ready?.72:returns?.75:.83
+   g=broadcastTurf.getContext('2d');g.setTransform(2/3,0,0,2/3,0,0)
+   field(true)
+   // Continue the run-off past the near end zone even on a goal-line camera.
+   const end=Y(-10)
+   if(end<900){rect(0,end,1440,901-end,snow?'#c1d4da':'#48744b');rect(0,end,1440,6,white)}
+   broadcastKey=key;broadcastTime=now;g=screen
   }
- }
- for(let y of [0,53.3])stroke(...project(maxX,y),...project(-10,y),'#f0f5e7',3)
- if(maxX>=105){const x=105,[xx,yy]=project(x,26.65);bit(def.mascot,xx,yy,Math.min(4,k(x)*.18),def.a,'center',k(x)*42)}
- if(!kickShot)for(let [x,color] of [[f.spot,'#8edaff'],[f.line,'#f9d94e']])if(x<=maxX)stroke(...project(x,0),...project(x,53.3),color,3.1)
+  cam=online.bgX;lane=online.bgY;zoom=online.bgZoom
+  const k=x=>scaleAt(100-x),project=(x,y,z=0)=>ground(100-x,53.3-y,z),maxX=110
+  g.save();g.beginPath();g.rect(bx,by,bw,bh);g.clip()
+  g.translate(bx,by);g.scale(bw/1440,bh/900)
+  g.drawImage(broadcastTurf,0,0,1440,900)
+  if(!kickShot&&!f.returnKind){stripe(100-f.spot,'#1567e0d9',4);stripe(100-f.line,'#ffda20eb',5)}
  if(frame){
   const u=clamp((Date.now()-online.frameAt)/200,0,1),old=online.previousFrame
   if(kickShot){
@@ -5394,7 +5440,7 @@ function onlineReverseField(frame,team,def){
     for(let p of list){
      if(p.x>maxX)continue
      const [x,y]=project(p.x,p.y),scale=k(p.x)/23
-     if(x<bx-55||x>bx+bw+55||y<by||y>by+bh+45)continue
+     if(x< -80||x>1520||y<0||y>996)continue
      const held=!!p.d===!!frame.ball?.defense&&p.n===frame.carrier&&frame.ball?.held
      if(held){g.beginPath();g.ellipse(x,y,19*scale,7*scale,0,0,7);g.lineWidth=2;g.strokeStyle='#f6dc62';g.stroke()}
      onlinePlayer(p,x,y,scale,(p.heading??(p.d?Math.PI:0))+Math.PI,{...p,elapsed:frame.elapsed})
@@ -5407,8 +5453,10 @@ function onlineReverseField(frame,team,def){
    }
   }
  }
- if(f.weather?.lighting==='night')rect(bx,by,bw,bh,'#10223a28')
- g.restore();g.strokeStyle='#d5e6e0';g.lineWidth=2;g.strokeRect(bx,by,bw,bh)
+ weatherLighting()
+ g.restore()
+ }finally{[g,H,A,U,D,score,side,cam,lane,zoom,returns,lighting,snow,rain,wind,stamp,down]=saved}
+ g.strokeStyle='#d5e6e0';g.lineWidth=2;g.strokeRect(bx,by,bw,bh)
  panel(bx+12,by+12,191,32,'#0f2332df');bit('DEFENSE CAM',bx+108,by+28,1.8,sun)
 }
 
@@ -5440,10 +5488,10 @@ function renderOnlineDefense(){
  const elig=frame?.phase==='ready'&&room.active!==online.seat&&!room.call&&!online.pendingCall&&onlineNow()-frame.readyAt<ONLINE_CALL_MS
  let deadline=frame?Math.max(0,Math.ceil((frame.readyAt+ONLINE_CALL_MS-onlineNow())/1000)):0
  bit(elig?'CALL CLOCK '+deadline:room.call&&frame?.phase==='ready'?'CALL LOCKED':frame?.phase==='ready'?'BASE DEFENSE':'LIVE BROADCAST',1191,192,2.5,white,'center',406)
- bit('COVERAGE',986,234,2,white,'left')
- coverageCalls.forEach((name,i)=>arcadeButton(982,255+i*49,418,43,name,()=>{if(elig)online.coverage=name},(room.call?.coverage??online.coverage)===name?green:steel,(room.call?.coverage??online.coverage)===name?night:white,2))
+ bit('COVERAGE',986,220,2,white,'left')
+ coverageCalls.forEach((name,i)=>arcadeButton(982+(i%2)*212,238+Math.floor(i/2)*54,206,48,name,()=>{if(elig)online.coverage=name},(room.call?.coverage??online.coverage)===name?green:steel,(room.call?.coverage??online.coverage)===name?night:white,1.75))
  bit('FRONT / FOCUS',986,521,2,white,'left')
- frontCalls.forEach((name,i)=>arcadeButton(982,540+i*49,418,43,name,()=>{if(elig)online.focus=name},(room.call?.focus??online.focus)===name?green:steel,(room.call?.focus??online.focus)===name?night:white,2))
+ frontCalls.forEach((name,i)=>arcadeButton(982+(i%2)*212,540+Math.floor(i/2)*50,206,44,name,()=>{if(elig)online.focus=name},(room.call?.focus??online.focus)===name?green:steel,(room.call?.focus??online.focus)===name?night:white,1.75))
  if(elig)arcadeButton(982,752,418,54,'LOCK DEFENSE',onlineDefend,sun,night,2.5)
  else bit(room.call?room.call.coverage+' / '+room.call.focus:'STAND BY FOR NEXT DOWN',1191,779,1.9,sun,'center',406)
  arcadeButton(28,826,225,48,'LEAVE MATCH',()=>{if(confirm('Leave this online match?'))onlineLeave()},steel,white,2)

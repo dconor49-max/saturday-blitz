@@ -498,31 +498,39 @@ function nationalPollRows(d){
  return rows
 }
 function rankings(d){
- const rows=nationalPollRows(d)
+ const rows=nationalPollRows(d),byId=new Map(rows.map(v=>[v.i,v]))
  for(const v of rows){
   const games=v.w+v.l
-  let strength=0,quality=0,losses=0,margin=0,count=0
+  let strength=0,quality=0,losses=0,margin=0,count=0,resume=0,decisions=0,recent=0,recentWeight=0
   for(let k=0;k<Math.min(8,d.week);k++){
    const pair=d.rounds?.[k]?.find(p=>p.includes(v.i))
    const id=pair?.find(i=>i!==v.i)??(v.i===d.team?d.games[k]?.opp:null)
-   const opp=rows[id]
+   const opp=byId.get(id)
    if(!opp)continue
    const own=v.scores?.[k],other=opp.scores?.[k],diff=own-other
-   const known=Number.isFinite(diff),won=diff>0
-   // Exclude the head-to-head game from opponents' records. Two prior games
-   // stabilize September without letting preseason talent dominate November.
+   const known=Number.isFinite(diff)&&diff!==0,won=diff>0
+   // Judge each opponent using their other games, with a small preseason prior.
    const prior=clamp(.5+(teams[id].off+teams[id].def-164)/64,.12,.88)
-   const power=(opp.w-(known&&!won?1:0)+2*prior)/(opp.w+opp.l+2-(known?1:0))
+   const power=clamp((opp.w-(known&&!won?1:0)+2*prior)/Math.max(1,opp.w+opp.l+2-(known?1:0)),0,1)
    strength+=power;count++
    if(known){
-    margin+=Math.tanh(clamp(diff,-28,28)/14)
+    const performance=Math.tanh(clamp(diff,-28,28)/14)
+    margin+=performance;decisions++
+    // Elite wins and damaging upsets matter disproportionately.
+    const credit=won?Math.pow(power,1.65):-Math.pow(1-power,1.65)
+    resume+=credit
     if(won&&power>=.60)quality++
     if(!won&&power<.40)losses++
+    const weight=1+k*.18
+    recent+=weight*(credit+.25*performance);recentWeight+=weight
    }else margin+=Math.tanh(v.diff/Math.max(1,games)/14)
   }
-  const sos=count?strength/count:.5
+  const sos=count?strength/count:.5,winRate=games?v.w/games:0
+  const performance=count?margin/count:Math.tanh(v.diff/Math.max(1,games)/14)
   v.sos=Math.round(sos*100);v.quality=quality;v.badLosses=losses
-  v.poll=games?58*v.w/games+24*sos+9*(count?margin/count:Math.tanh(v.diff/games/14))+(12*quality-10*losses)/games:0
+  // The poll is a resume evaluation, not a record sort. Record still matters,
+  // but a demanding schedule and impressive wins can beat a softer unbeaten slate.
+  v.poll=games?44*Math.pow(winRate,.85)+32*sos+28*(decisions?resume/decisions:0)+8*performance+4*(recentWeight?recent/recentWeight:0):0
   if(games<4){
    const old=d.previousPoll?.indexOf(v.i)??-1
    const talent=clamp((teams[v.i].off+teams[v.i].def-110)/90,0,1)
@@ -530,7 +538,7 @@ function rankings(d){
    v.poll=games?v.poll+(prior-.5)*24*(1-games/4):15+prior*55
   }
  }
- return rows.sort((a,b)=>b.poll-a.poll||b.w-a.w||b.sos-a.sos||teams[b.i].off-teams[a.i].off||a.i-b.i)
+ return rows.sort((a,b)=>b.poll-a.poll||b.quality-a.quality||a.badLosses-b.badLosses||b.sos-a.sos||b.w-a.w||a.i-b.i)
 }
 function race(d){
  if(d.award)return d.award
@@ -709,12 +717,12 @@ function nationalBoard(d,career){
  roundsCF.forEach((name,k)=>{h+='<section><h3>'+name+'</h3>'+(p.rounds[k]?.map(m=>[m.a,m.b].map((i,j)=>'<div class="row"'+color(i)+'>'+'#'+(p.seeds.indexOf(i)+1)+' '+teams[i].name+'<b>'+(m.score?.[j]??'–')+'</b></div>').join('')+'<hr>').join('')||'Awaiting results')+'</section>'})
  h+='</div>'
  }
- h+='<div class="grid two"><section><h3>National Top 25</h3><p>Last season’s ranking fades over four games. Record, schedule strength (SOS), quality wins (QW) and bad losses shape the poll. Margins count up to 28 points. Top 12 qualify. Top four get a bye.</p>'+seeds.slice(0,25).map((i,k)=>{
+ h+='<div class="grid two"><section><h3>National Top 25</h3><p>Rankings reward strong schedules, big wins and recent form. Quality wins (QW) count more against strong opponents; bad losses (BL) hurt more against weak opponents. Record matters, but an unbeaten team is not guaranteed a higher rank. Margins are capped at 28 points. Top 12 qualify; top four get a bye.</p>'+seeds.slice(0,25).map((i,k)=>{
   const v=rows[k],inside=k<12
   const heading=k===0?(locked?'TOP 12':d.week<8?'PROJECTED PLAYOFF':'PLAYOFF FIELD'):k===12?'PLAYOFF CUTOFF / OUTSIDE TOP 12':''
   const tint=k<4?'#ffda63':inside?'#87f6b0':'#98b5d7'
   return (heading?'<h3 style="color:'+tint+';border-top:2px solid currentColor;padding-top:9px">'+heading+'</h3>':'')+
-   '<div class="row pollTeam" style="border-left:4px solid '+tint+';padding-left:8px;'+(i===d.team?'background:#164d49;color:white':'')+'"><span>'+movement(d,i,k)+school(i)+(v.w+v.l?'<br><small>SOS '+v.sos+' / '+v.quality+' QW / '+v.poll.toFixed(1)+' PTS</small>':'')+'</span><b>'+v.w+'–'+v.l+(inside&&!locked?' <small style="color:'+tint+'">'+(k<4?'BYE':'CFP')+'</small>':'')+'</b></div>'
+   '<div class="row pollTeam" style="border-left:4px solid '+tint+';padding-left:8px;'+(i===d.team?'background:#164d49;color:white':'')+'"><span>'+movement(d,i,k)+school(i)+(v.w+v.l?'<br><small>SOS '+v.sos+' / '+v.quality+' QW / '+v.badLosses+' BL / '+v.poll.toFixed(1)+' PTS</small>':'')+'</span><b>'+v.w+'–'+v.l+(inside&&!locked?' <small style="color:'+tint+'">'+(k<4?'BYE':'CFP')+'</small>':'')+'</b></div>'
  }).join('')+'</section><section><h3>Heisman '+(d.award?'winner · '+htmlSafe(aw[0].name):'watch')+'</h3><p>Week 8 vote • Yards and TDs weighted by position. Wins add up to 25%. Each turnover costs 6 points.</p>'+(d.week?aw.map((v,k)=>'<div class="row"'+color(v.i)+'><span>'+(k+1)+'. '+htmlSafe(v.name)+' · '+teams[v.i].id+' '+v.pos+'<br><small>'+v.yards+' YD / '+v.td+' TD'+(v.record?' / '+v.turn+' TO / '+v.record:'')+'</small></span><b>'+v.points+'</b></div>').join(''):'Race begins after Week 1')+'</section></div>'
  return h+'<section><h3>Past seasons</h3>'+d.history.filter(v=>v.champion!=null).map(v=>'<p>Year '+(career?v.year+1:v.year)+' · '+teams[v.champion].name+' · Heisman '+htmlSafe(v.heisman.name)+' ('+teams[v.heisman.i].id+')<br>'+htmlSafe(v.trophy||'')+'</p>').join('')+'</section>'
 }

@@ -1,4 +1,4 @@
-<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Saturday Blitz v1.15 • College Football</title>
+<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Saturday Blitz v1.16 • College Football</title>
 <style>*{margin:0}body{background:#080d17;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,160dvh);height:auto;touch-action:none;cursor:crosshair}#desk{position:fixed;inset:0;overflow:auto;background:radial-gradient(ellipse at 85% 0,#213955,transparent 65%),#080f1d;color:#edf2f7;font:15px/1.45 system-ui,sans-serif}
 #desk main{max-width:1150px;margin:auto;padding:4vh 4vw 80px}
 #desk header,#desk .row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
@@ -499,46 +499,71 @@ function nationalPollRows(d){
 }
 function rankings(d){
  const rows=nationalPollRows(d),byId=new Map(rows.map(v=>[v.i,v]))
- for(const v of rows){
-  const games=v.w+v.l
-  let strength=0,quality=0,losses=0,margin=0,count=0,resume=0,decisions=0,recent=0,recentWeight=0
-  for(let k=0;k<Math.min(8,d.week);k++){
-   const pair=d.rounds?.[k]?.find(p=>p.includes(v.i))
-   const id=pair?.find(i=>i!==v.i)??(v.i===d.team?d.games[k]?.opp:null)
-   const opp=byId.get(id)
-   if(!opp)continue
-   const own=v.scores?.[k],other=opp.scores?.[k],diff=own-other
-   const known=Number.isFinite(diff)&&diff!==0,won=diff>0
-   // Judge each opponent using their other games, with a small preseason prior.
-   const prior=clamp(.5+(teams[id].off+teams[id].def-164)/64,.12,.88)
-   const power=clamp((opp.w-(known&&!won?1:0)+2*prior)/Math.max(1,opp.w+opp.l+2-(known?1:0)),0,1)
-   strength+=power;count++
-   if(known){
-    const performance=Math.tanh(clamp(diff,-28,28)/14)
-    margin+=performance;decisions++
-    // Elite wins and damaging upsets matter disproportionately.
-    const credit=won?Math.pow(power,1.65):-Math.pow(1-power,1.65)
-    resume+=credit
-    if(won&&power>=.60)quality++
-    if(!won&&power<.40)losses++
-    const weight=1+k*.18
-    recent+=weight*(credit+.25*performance);recentWeight+=weight
-   }else margin+=Math.tanh(v.diff/Math.max(1,games)/14)
+ const games=new Map(rows.map(v=>[v.i,[]]))
+ const prior=i=>clamp(.5+(teams[i].off+teams[i].def-164)/90,.08,.92)
+ function matchup(a,b,x,y,k,pace){
+  if(!byId.has(a)||!byId.has(b)||!Number.isFinite(x)||!Number.isFinite(y)||x===y)return
+  const margin=clamp((x-y)/clamp(pace||1,.2,5),-28,28)
+  games.get(a).push({opp:b,won:x>y,margin,k})
+  games.get(b).push({opp:a,won:y>x,margin:-margin,k})
+ }
+ for(let k=0;k<Math.min(8,d.week);k++){
+  const playerGame=d.games[k],pairs=d.rounds?.[k]||[]
+  for(const [a,b] of pairs){
+   if(playerGame?.score&&[a,b].includes(d.team))continue
+   matchup(a,b,byId.get(a)?.scores?.[k],byId.get(b)?.scores?.[k],k,playerGame?.pace)
   }
-  const sos=count?strength/count:.5,winRate=games?v.w/games:0
-  const performance=count?margin/count:Math.tanh(v.diff/Math.max(1,games)/14)
-  v.sos=Math.round(sos*100);v.quality=quality;v.badLosses=losses
-  // The poll is a resume evaluation, not a record sort. Record still matters,
-  // but a demanding schedule and impressive wins can beat a softer unbeaten slate.
-  v.poll=games?44*Math.pow(winRate,.85)+32*sos+28*(decisions?resume/decisions:0)+8*performance+4*(recentWeight?recent/recentWeight:0):0
-  if(games<4){
-   const old=d.previousPoll?.indexOf(v.i)??-1
-   const talent=clamp((teams[v.i].off+teams[v.i].def-110)/90,0,1)
-   const prior=old<0?talent:.72*(1-old/(teams.length-1))+.28*talent
-   v.poll=games?v.poll+(prior-.5)*24*(1-games/4):15+prior*55
+  if(playerGame?.score)matchup(d.team,playerGame.opp,...playerGame.score,k,playerGame.pace)
+ }
+ // Count the last non-playoff game for Selection Sunday, without changing save records.
+ const finale=d.games[8]
+ if(d.week>=9&&finale?.score&&!finale.bracket&&byId.has(finale.opp)&&byId.has(d.team)){
+  const [x,y]=finale.score
+  if(x!==y){
+   matchup(d.team,finale.opp,x,y,8,finale.pace)
+   for(const [id,won,margin] of [[d.team,x>y,x-y],[finale.opp,y>x,y-x]]){
+    const v=byId.get(id);v.w+=Number(won);v.l+=Number(!won);v.diff+=margin
+   }
   }
  }
- return rows.sort((a,b)=>b.poll-a.poll||b.quality-a.quality||a.badLosses-b.badLosses||b.sos-a.sos||b.w-a.w||a.i-b.i)
+ // Iterate over opponent-adjusted game performances. Roster prior fades as results arrive.
+ let power=new Map(rows.map(v=>[v.i,prior(v.i)]))
+ function estimate(v,ratings,exclude=null){
+  const played=games.get(v.i),known=played.filter(g=>g.opp!==exclude)
+  const missing=Math.max(0,v.w+v.l-played.length)
+  const fallback=clamp(.5+.34*Math.tanh((v.diff/Math.max(1,v.w+v.l))/17)+.18*(2*v.w/Math.max(1,v.w+v.l)-1),.06,.94)
+  let sum=1.3*prior(v.i)+missing*fallback
+  for(const g of known)sum+=clamp(.5+.43*Math.tanh(g.margin/15)+.56*(ratings.get(g.opp)-.5),.03,.97)
+  return sum/(1.3+missing+known.length)
+ }
+ for(let iteration=0;iteration<9;iteration++)power=new Map(rows.map(v=>[v.i,estimate(v,power)]))
+ for(const v of rows){
+  const played=games.get(v.i),n=v.w+v.l,missing=Math.max(0,n-played.length)
+  let sos=0,resume=0,margin=0,quality=0,badLosses=0,recent=0,weightSum=0
+  for(const g of played){
+   // Judge opponents without their game(s) against this school.
+   const p=estimate(byId.get(g.opp),power,v.i),m=Math.tanh(g.margin/13)
+   const credit=g.won?.45+1.4*p**1.7:-1.15+1.27*p**1.35
+   sos+=p;resume+=credit;margin+=m
+   if(g.won&&p>=.62)quality++
+   if(!g.won&&p<.42)badLosses++
+   const weight=.7+g.k*.18
+   recent+=weight*(credit+.24*m);weightSum+=weight
+  }
+  const missingWins=clamp(v.w-played.filter(g=>g.won).length,0,missing)
+  const denominator=Math.max(1,played.length+missing)
+  sos=(sos+.5*missing)/denominator
+  resume=(resume+missingWins*.88-(missing-missingWins)*.65)/denominator
+  margin=(margin+missing*Math.tanh(v.diff/Math.max(1,n)/13))/denominator
+  v.sos=Math.round((n?sos:.5)*100);v.quality=quality;v.badLosses=badLosses
+  const old=d.previousPoll?.indexOf(v.i)??-1
+  const seed=old<0?prior(v.i):.55*(1-old/Math.max(1,teams.length-1))+.45*prior(v.i)
+  const preseason=25+55*seed
+  const score=35+26*resume+27*sos+13*margin+14*power.get(v.i)+7*(weightSum?recent/weightSum:resume)+8*Math.sqrt(v.w/Math.max(1,n))
+  const fade=Math.max(0,1-n/4)*.62
+  v.poll=n?score*(1-fade)+preseason*fade:preseason
+ }
+ return rows.sort((a,b)=>b.poll-a.poll||b.quality-a.quality||a.badLosses-b.badLosses||b.sos-a.sos||a.i-b.i)
 }
 function race(d){
  if(d.award)return d.award
@@ -717,7 +742,7 @@ function nationalBoard(d,career){
  roundsCF.forEach((name,k)=>{h+='<section><h3>'+name+'</h3>'+(p.rounds[k]?.map(m=>[m.a,m.b].map((i,j)=>'<div class="row"'+color(i)+'>'+'#'+(p.seeds.indexOf(i)+1)+' '+teams[i].name+'<b>'+(m.score?.[j]??'–')+'</b></div>').join('')+'<hr>').join('')||'Awaiting results')+'</section>'})
  h+='</div>'
  }
- h+='<div class="grid two"><section><h3>National Top 25</h3><p>Rankings reward strong schedules, big wins and recent form. Quality wins (QW) count more against strong opponents; bad losses (BL) hurt more against weak opponents. Record matters, but an unbeaten team is not guaranteed a higher rank. Margins are capped at 28 points. Top 12 qualify; top four get a bye.</p>'+seeds.slice(0,25).map((i,k)=>{
+ h+='<div class="grid two"><section><h3>National Top 25</h3><p>Rankings use opponent-adjusted power, strength of schedule, quality wins, quality losses and recent form. An unbeaten team with a weak schedule can rank below a team with losses. Margins are capped at 28 points (adjusted for quarter length). The final conference or bowl game counts before selection. Top 12 qualify; top four get a bye.</p>'+seeds.slice(0,25).map((i,k)=>{
   const v=rows[k],inside=k<12
   const heading=k===0?(locked?'TOP 12':d.week<8?'PROJECTED PLAYOFF':'PLAYOFF FIELD'):k===12?'PLAYOFF CUTOFF / OUTSIDE TOP 12':''
   const tint=k<4?'#ffda63':inside?'#87f6b0':'#98b5d7'
@@ -2122,6 +2147,9 @@ function playoffGame(){
  const season=leagueGame?dyn:gloryGame?glory:null,game=season?.games?.[season.week]
  return !!game&&!H.prep&&!onlineActive()&&(!!game.bracket||roundsCF.includes(game.type))
 }
+function cpuBlitzCall(call){
+ return call?.coverage==='Man Blitz'||['Pass Rush / Edge Blitz','A Gap Blitz','Nickel Blitz'].includes(call?.focus)
+}
 function coordinatorCall(){
  const recent=(stats.tape||[]).slice(-6)
  const count=fn=>recent.filter(fn).length
@@ -2129,13 +2157,20 @@ function coordinatorCall(){
  const spy=count(f=>f.scramble)>=2,short=line-spot<=3
  const protect=q===4&&time<=24&&score[1]>score[0]&&spot<63
  const pick=a=>a[Math.floor(rand()*a.length)]
+ const history=stats.cpuPressure||[]
+ // Count snapped plays, not playbook selections: no consecutive blitzes or more than two in six.
+ const allowed=!history.at(-1)&&history.slice(-5).filter(Boolean).length<2
+ const chance=protect||play===32||spy?.05:down>=3&&line-spot>=7?.30:scheme==='BLITZ'?.25:.17
+ const pressure=allowed&&rand()<chance
  let cover=protect?[3,2,5]:spot>=80?[1,4,7,8,5]:deep||scheme==='TWO HIGH'?[2,5,6,2,8]:
-  scheme==='BLITZ'?[0,4,7]:scheme==='PRESS'?[4,4,7,8]:[1,2,4,5,6,7,8,0]
- let fronts=spy?[2,2,6]:run||short?[0,0,3,4,6]:deep?[3,1,6,3]:[3,3,3,2,6,1,4,5]
- if(protect||play===32){fronts=[3,3,6,2];cover=cover.filter(i=>i!==0)}
- const coverage=coverageCalls[pick(cover)]
- if(coverage===coverageCalls[0])fronts=[3,6]
- let focus=frontCalls[pick(fronts)]
+   scheme==='PRESS'?[4,4,7,8]:[1,2,4,5,6,7,8]
+ let fronts=spy?[2,2,6]:run||short?[0,0,3,6]:[3,3,3,2,6]
+ if(protect||play===32)fronts=[3,3,6,2]
+ let coverage=coverageCalls[pick(cover)],focus=frontCalls[pick(fronts)]
+ if(pressure){
+  if(rand()<.38){coverage=coverageCalls[0];focus=frontCalls[3]}
+  else focus=frontCalls[pick([1,4,5])]
+ }
  if(stats.lastCall===coverage+focus)focus=focus===frontCalls[3]?frontCalls[6]:frontCalls[3]
  return {coverage,focus}
 }
@@ -2218,12 +2253,12 @@ function alignDefense(){
  if(!onlineActive()&&!localD){
   qb.cpuCall=coordinatorCall()
   onlineAlign(qb.cpuCall)
-  if(scheme==='BLITZ'&&!defenders.some(d=>d.onlineBlitz))scheme='BASE'
+  scheme=cpuBlitzCall(qb.cpuCall)?'BLITZ':qb.cpuCall.coverage==='Press Man'?'PRESS':['Cover 2 / Deep Shell','Prevent','Quarters','Cover 3 Match'].includes(qb.cpuCall.coverage)?'TWO HIGH':'BASE'
   if(qb.cpuCall.focus==='Stuff the Run')scheme='LOAD BOX'
   if(qb.cpuCall.focus==='Contain')for(const d of defenders)if(d.rush&&Math.abs(d.n-92)===2)d.contain=Math.sign(d.n-92)
   for(const d of defenders){
    if(d.rush){
-    d.release=Math.max(1.18,d.release+(book.rush||0)+(play===32?.26:0)-(qb.playoff?.21:0))
+    d.release=Math.max(1.65,d.release+(book.rush||0)+(play===32?.26:0)-(qb.playoff?.15:0))
    }else d.react*=(qb.playoff?.83:1)*(d.anticipate?.78:1)
   }
  }else onlineAlign()
@@ -2244,7 +2279,7 @@ function shadeStreaks(){
  }
 }
 function prepareSnap(){
- if(qb.cpuCall)stats.lastCall=qb.cpuCall.coverage+qb.cpuCall.focus
+ if(qb.cpuCall){stats.lastCall=qb.cpuCall.coverage+qb.cpuCall.focus;stats.cpuPressure=[...(stats.cpuPressure||[]),cpuBlitzCall(qb.cpuCall)].slice(-6)}
  let run=isRun()
  film.push({playId:play,flicker:play===32,type:run?'run':'pass',side:run?(runSide(play)):0,slow:!run})
  if(film.length>6)film.shift()
@@ -2287,6 +2322,15 @@ function prepareSnap(){
    if(read==='KEY / PASS RUSH'&&d.rush)d.release=Math.max(1,d.release-.17)
    if(read==='KEY / DEEP HELP'&&!d.rush&&!d.onlineBlitz)d.react*=.79
    if(read==='KEY / RUN FIT'&&d.rush)d.release=Math.max(.78,d.release-.23)
+  }
+ }
+ if(!run&&qb.cpuCall&&!onlineActive()){
+  const pressure=cpuBlitzCall(qb.cpuCall)
+  // Protect pocket passes without preventing late or scramble-induced sacks.
+  for(const d of defenders)if(d.rush){
+   const weak=clamp((D.def-unitRating())*.012,-.17,.17)
+   const edge=Math.abs(d.n-92)===2
+   d.release=Math.max(d.release,(pressure?(edge?1.95:2.25):2.65)+.12*Math.abs(d.n-92)-weak)
   }
  }
  if(!run)return
@@ -3281,7 +3325,13 @@ function simulatePlay(dt){
  if(maneuver?.kind==='juke')goal.y=clamp(ball.y+ball.vy*t*(p.cutRead===maneuver.side?.58:.23),.4,52.9)
  }else if(!p.rush){
  if(p.spy&&(phase==='pass'||phase==='flight')){goal={x:spot+2.6,y:clamp(qb.y,5,48)};speed*=.91}
- else if((qb.cpuCall||onlineActive())&&p.onlineBlitz&&(phase==='pass'||phase==='flight'||phase==='trick')){goal=qb;speed*=1.03}
+ else if((qb.cpuCall||onlineActive())&&p.onlineBlitz&&(phase==='pass'||phase==='flight'||phase==='trick')){
+  if(qb.cpuCall&&!onlineActive()){
+   if(phase==='flight'&&air.t>=0){goal=air.x<spot+9?air:p.base;speed*=.85}
+   else if(elapsed<1.15&&!qb.outsidePocket){goal={x:spot+1.6,y:p.y};speed*=.48}
+   else {goal=qb;speed*=.82}
+  }else{goal=qb;speed*=1.03}
+ }
  else if((qb.cpuCall||onlineActive())&&(p.onlineShell||p.under||p.doubleOne)){goal=onlineShellRead(p)||p.base;speed*=1.025}
  else if(p.helpRead&&phase==='pass'&&elapsed>.28){
   const receiver=receivers.find(r=>r.n===p.helpRead.target)
@@ -3292,7 +3342,7 @@ function simulatePlay(dt){
  else if(trickRead(p)){let read=trickRead(p);goal=read.goal;speed*=read.speed}
  else if(tendency&&scheme==='TWO HIGH'&&p.n>=25&&(!p.lockedRoute||elapsed<.48)){goal=shellHelp(p);speed*=1.055}
  else if(tendency&&scheme==='LOAD BOX'&&p.n>=25&&!p.lockedRoute&&elapsed<.76&&phase!=='flight'){goal={x:p.origin.x>spot+8?spot+4:spot+2,y:p.y};speed*=.6}
- else if(!onlineActive()&&scheme==='BLITZ'&&!p.spy&&p.n===25&&(phase==='pass'||phase==='trick')){goal=qb;speed*=.83}
+ else if(!onlineActive()&&!qb.cpuCall&&scheme==='BLITZ'&&!p.spy&&p.n===25&&(phase==='pass'||phase==='trick')){goal=qb;speed*=.83}
  else if(phase==='flight'&&air.back&&p.mark===air.receiver&&p.x>air.receiver.x&&air.duration-air.t>.24){
   goal={x:Math.min(108,air.receiver.x+2.4),y:air.receiver.y};speed*=.93
  }
@@ -6267,7 +6317,7 @@ function titlePlay(ctx,act,u){
 }
 
 // Increase once per Saturday Blitz prompt, never on page load.
-const blitzRevision=115
+const blitzRevision=116
 const blitzVersion='v'+(blitzRevision/100).toFixed(2)
 function weeklyWire(d){
  const k=d.week-1,game=d.games[k]

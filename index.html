@@ -1,4 +1,4 @@
-<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Saturday Blitz v1.16 • College Football</title>
+<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>Saturday Blitz v1.17 • College Football</title>
 <style>*{margin:0}body{background:#080d17;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,160dvh);height:auto;touch-action:none;cursor:crosshair}#desk{position:fixed;inset:0;overflow:auto;background:radial-gradient(ellipse at 85% 0,#213955,transparent 65%),#080f1d;color:#edf2f7;font:15px/1.45 system-ui,sans-serif}
 #desk main{max-width:1150px;margin:auto;padding:4vh 4vw 80px}
 #desk header,#desk .row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
@@ -3156,6 +3156,20 @@ function settleZone(){
  qb.zoneSet=true
  backs.forEach((d,i)=>d.zoneHold={x:i%2?106:102,y:53.3*(i+.5)/backs.length})
 }
+// Tune live offense only. Online calls and Dynasty long-run pursuit
+// already boost defenders, and catches have their own pursuit ramp.
+function defenseTempo(p){
+ if(gloryGame||localD)return 1
+ const network=onlineActive()
+ if(online.active&&!network)return 1
+ if(phase==='run'){
+  if(air?.caughtAt!=null||leagueGame&&carrier.x>spot+9)return 1
+  return network?1.03:1.055
+ }
+ if(phase==='pass'&&p.rush)return network?1.035:1.06
+ if(!p.rush&&(phase==='pass'||phase==='flight'))return network?1.02:1.035
+ return 1
+}
 function simulatePlay(dt){
  if(phase==='flight'&&air.duel){for(let p of players){p.wasX=p.x;p.wasY=p.y}resolveDuel(dt);return}
  elapsed+=dt
@@ -3431,7 +3445,7 @@ function simulatePlay(dt){
    speed=Math.max(speed,routeSpeed(r))
   }
  }
- move(p,goal,speed,dt)
+ move(p,goal,speed*defenseTempo(p),dt)
  if(phase==='run'&&maneuver?.kind==='juke'&&!p.rush&&dist(p,carrier)<1.96&&dist(p,carrier)>=1.52&&(elapsed-maneuver.start)/maneuver.duration>=.32&&(elapsed-maneuver.start)/maneuver.duration<=.61&&evade(p))continue
  if(phase=='flight'&&air.t>=0){
  if(air.t>.11&&air.duration-air.t>.14&&ball.z<1.68&&dist(p,ball)<1.05&&ball.y>0&&ball.y<53.3&&ball.x<=110){
@@ -6317,7 +6331,7 @@ function titlePlay(ctx,act,u){
 }
 
 // Increase once per Saturday Blitz prompt, never on page load.
-const blitzRevision=116
+const blitzRevision=117
 const blitzVersion='v'+(blitzRevision/100).toFixed(2)
 function weeklyWire(d){
  const k=d.week-1,game=d.games[k]

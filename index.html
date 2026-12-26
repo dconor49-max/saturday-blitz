@@ -3170,6 +3170,15 @@ function defenseTempo(p){
  if(!p.rush&&(phase==='pass'||phase==='flight'))return network?1.02:1.035
  return 1
 }
+// Use the start of the physics step so a frame crossing 2s cannot rush early.
+function onlineRushHold(dt){
+ return onlineActive()&&elapsed-dt<2&&phase!=='run'&&(carrier===qb||phase==='trick')
+}
+function onlineCheckdown(p){
+ if(p.rush||p.spy||!onlineActive()||phase!=='flight'||!air.released||
+    air.receiver!==rb||air.x>spot+8)return false
+ return (p.mark===rb||p.onlineBlitz)&&air.t>=.08
+}
 function simulatePlay(dt){
  if(phase==='flight'&&air.duel){for(let p of players){p.wasX=p.x;p.wasY=p.y}resolveDuel(dt);return}
  elapsed+=dt
@@ -3263,17 +3272,21 @@ function simulatePlay(dt){
  if(u===1){ball.x=air.x;ball.y=air.y;ball.z=0}
  if(ball.y< -1||ball.y>54.3||ball.x>111)return endPlay('INCOMPLETE',spot)
  }
+ const holdRush=onlineRushHold(dt)
  for(let i=0;i<5;i++){
  let block=players[i*2+2],rush=defenders[i]
  block.grapple=rush.grapple=null
- block.engaged=rush.engaged=elapsed<rush.release&&carrier.x<spot+2
+ block.engaged=rush.engaged=holdRush||elapsed<rush.release&&carrier.x<spot+2
  if(block.engaged&&front)runBlock(i,rush,block,dt)
  else if(block.engaged){
  let edge=i-2
  let leverage=(edge<0?-1:1)*(.5+.23*Math.sin(elapsed*5+i*2))
  block.leverage=leverage;rush.leverage=-leverage
  rush.y=26+edge*((qb.cpuCall||online.locked)?.focus==='Pass Rush / Edge Blitz'?3.65:(qb.cpuCall||online.locked)?.focus==='Stuff the Run'?2.05:2.65)+Math.sin(elapsed*4+i)*.31+edge*Math.min(.36,elapsed*.17)+leverage*.6
- rush.x=spot+.9-Math.min(elapsed*.48,1.6)+Math.sin(elapsed*6+i)*.11
+ if(!holdRush){
+  const depth=spot+.9-Math.min(elapsed*.48,1.6)+Math.sin(elapsed*6+i)*.11
+  rush.x=onlineActive()?Math.max(depth,rush.x-4*dt):depth
+ }
  move(block,{x:rush.x-1.58,y:rush.y-leverage},4,dt)
  }
  else if(phase!=='run'&&!qb.outsidePocket){
@@ -3306,7 +3319,7 @@ function simulatePlay(dt){
  if(side&&!H?.prep&&stadiumMatch().away)speed*=stadiumMatch().rival?1.034:1.017
  if(phase==="run"&&front&&elapsed<1.9)speed*=defenseBook(D).fit
  if(p.engaged){
-  if((phase==='run'||phase==='trick'&&!trick?.pitch)&&!(phase==='run'&&air?.caughtAt!=null&&elapsed-air.caughtAt<.13)&&dist(p,carrier)<tackleReach(p)&&!powerContact(p)&&!evade(p)){
+  if(!(holdRush&&carrier===qb)&&(phase==='run'||phase==='trick'&&!trick?.pitch)&&!(phase==='run'&&air?.caughtAt!=null&&elapsed-air.caughtAt<.13)&&dist(p,carrier)<tackleReach(p)&&!powerContact(p)&&!evade(p)){
    challenge(p);if(wrap)return
   }
   continue
@@ -3445,6 +3458,15 @@ function simulatePlay(dt){
    speed=Math.max(speed,routeSpeed(r))
   }
  }
+ // Keep underneath coverage active while blitzers wait at their alignment.
+ if(onlineCheckdown(p)){
+  goal=air;speed*=1.10
+ }else if(holdRush&&p.onlineBlitz){
+  goal={x:p.x,y:p.y}
+ }else if(onlineActive()&&phase==='pass'&&p.mark===rb&&!p.spy&&rb.x<=spot+8){
+  goal={x:Math.max(spot+.8,rb.x+.6),y:clamp(rb.y+rb.vy*.12,1,52)}
+ }
+ if(holdRush&&!(phase==='flight'&&air.released)&&goal.x<spot+.5)goal={x:spot+.5,y:goal.y}
  move(p,goal,speed*defenseTempo(p),dt)
  if(phase==='run'&&maneuver?.kind==='juke'&&!p.rush&&dist(p,carrier)<1.96&&dist(p,carrier)>=1.52&&(elapsed-maneuver.start)/maneuver.duration>=.32&&(elapsed-maneuver.start)/maneuver.duration<=.61&&evade(p))continue
  if(phase=='flight'&&air.t>=0){
@@ -3465,7 +3487,7 @@ function simulatePlay(dt){
   if(desperateTip(p)&&!canReach)return highPoint(p,true)
   if(dist(r,ball)>3.2&&!(remaining<=.44&&canReach))return rand()<.34?securePick(p):endPlay('BATTED AWAY',spot)
  }
- }else if(phase!=='flight'&&dist(p,carrier)<tackleReach(p)){
+ }else if(!(holdRush&&carrier===qb)&&phase!=='flight'&&dist(p,carrier)<tackleReach(p)){
  if(phase==='run'&&air?.caughtAt!=null&&elapsed-air.caughtAt<.13)continue
  if(phase==='trick'&&trick?.pitch)continue
  if(phase==='run'&&powerContact(p)){if(wrap)return;continue}
